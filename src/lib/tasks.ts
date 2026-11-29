@@ -19,7 +19,7 @@ export interface NewTask {
   source?: Source;
 }
 
-export function addTask(tasks: Task[], input: NewTask, id = crypto.randomUUID(), now = nowIso()): Task[] {
+export function addTask(tasks: Task[], input: NewTask, id: string = crypto.randomUUID(), now = nowIso()): Task[] {
   return [
     ...tasks,
     {

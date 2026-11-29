@@ -167,7 +167,10 @@ fn list_day<R: Runtime>(app: &AppHandle<R>, offset: u64) -> String {
 }
 
 fn to_commands(text: &str) -> Vec<Value> {
-    let today = chrono::Local::now().date_naive();
+    to_commands_on(text, chrono::Local::now().date_naive())
+}
+
+fn to_commands_on(text: &str, today: chrono::NaiveDate) -> Vec<Value> {
     let tomorrow = today.succ_opt().unwrap_or(today);
     text.lines()
         .filter_map(|line| {
@@ -218,7 +221,11 @@ fn format_reply(result: &Value) -> String {
 }
 
 fn when(cmd: &Value) -> &'static str {
-    let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
+    when_on(cmd, chrono::Local::now().date_naive())
+}
+
+fn when_on(cmd: &Value, today: chrono::NaiveDate) -> &'static str {
+    let today = today.format("%Y-%m-%d").to_string();
     if cmd["date"].as_str() == Some(today.as_str()) { "" } else { " (amanhã)" }
 }
 
@@ -280,5 +287,73 @@ fn write_offset<R: Runtime>(app: &AppHandle<R>, offset: i64) {
     if let Ok(store) = app.store(CONFIG_FILE) {
         store.set("telegramOffset", json!(offset));
         let _ = store.save();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    fn day() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
+    }
+
+    #[test]
+    fn linha_simples_vira_tarefa_de_hoje() {
+        let cmds = to_commands_on("comprar pão", day());
+        assert_eq!(cmds, vec![json!({ "type": "add_task", "text": "comprar pão", "date": "2026-12-31" })]);
+    }
+
+    #[test]
+    fn prefixo_amanha_agenda_para_o_dia_seguinte() {
+        for text in ["amanhã: ligar no banco", "Amanha:ligar no banco", "AMANHÃ:   ligar no banco  "] {
+            let cmds = to_commands_on(text, day());
+            assert_eq!(cmds.len(), 1, "{text}");
+            assert_eq!(cmds[0]["date"], "2027-01-01");
+            assert_eq!(cmds[0]["text"], "ligar no banco");
+        }
+    }
+
+    #[test]
+    fn varias_linhas_ignorando_vazias_e_espacos() {
+        let cmds = to_commands_on("  a  
+
+   
+amanhã: b
+c", day());
+        let texts: Vec<&str> = cmds.iter().map(|c| c["text"].as_str().unwrap()).collect();
+        assert_eq!(texts, ["a", "b", "c"]);
+        assert_eq!(cmds[1]["date"], "2027-01-01");
+    }
+
+    #[test]
+    fn prefixo_sem_texto_e_ignorado() {
+        assert!(to_commands_on("amanhã:   ", day()).is_empty());
+        assert!(to_commands_on("", day()).is_empty());
+    }
+
+    #[test]
+    fn when_marca_so_o_que_nao_e_hoje() {
+        assert_eq!(when_on(&json!({ "date": "2026-12-31" }), day()), "");
+        assert_eq!(when_on(&json!({ "date": "2027-01-01" }), day()), " (amanhã)");
+    }
+
+    #[test]
+    fn format_reply_lista_aplicadas_e_recusadas() {
+        let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
+        let result = json!({
+            "applied": [{ "text": "pão", "date": today }],
+            "rejected": [{ "cmd": { "text": "x".repeat(50) }, "reason": "texto passa de 280 caracteres" }],
+        });
+        let reply = format_reply(&result);
+        assert_eq!(reply, format!("✓ pão
+✗ {} — texto passa de 280 caracteres", "x".repeat(40)));
+    }
+
+    #[test]
+    fn format_reply_sem_nada() {
+        assert_eq!(format_reply(&json!({})), "Nada foi adicionado.");
+        assert_eq!(format_reply(&json!({ "rejected": [{ "cmd": null }] })), "✗  — recusada");
     }
 }
