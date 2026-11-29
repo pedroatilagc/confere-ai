@@ -83,7 +83,11 @@ pub fn spawn_poller<R: Runtime>(app: AppHandle<R>) {
     });
 }
 
-async fn poll_once<R: Runtime>(app: &AppHandle<R>, http: &reqwest::Client, token: &str) -> Result<(), String> {
+async fn poll_once<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+) -> Result<(), String> {
     let offset = read_offset(app);
     let updates: Vec<Update> = call(
         http,
@@ -103,7 +107,12 @@ async fn poll_once<R: Runtime>(app: &AppHandle<R>, http: &reqwest::Client, token
 }
 
 // Só o primeiro chat que mandar /start fica autorizado; mensagens de outros chats são ignoradas.
-async fn handle_message<R: Runtime>(app: &AppHandle<R>, http: &reqwest::Client, token: &str, msg: Message) {
+async fn handle_message<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    msg: Message,
+) {
     let chat = msg.chat.id.to_string();
     let text = msg.text.unwrap_or_default();
     let authorized = config_value(app, "chatId").and_then(|v| v.as_str().map(String::from));
@@ -119,7 +128,12 @@ async fn handle_message<R: Runtime>(app: &AppHandle<R>, http: &reqwest::Client, 
         _ => return,
     }
 
-    let command = text.trim().split(['@', ' ']).next().unwrap_or("").to_lowercase();
+    let command = text
+        .trim()
+        .split(['@', ' '])
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
     match command.as_str() {
         "/hoje" => return send(http, token, &chat, &list_day(app, 0)).await,
         "/amanha" | "/amanhã" => return send(http, token, &chat, &list_day(app, 1)).await,
@@ -128,7 +142,13 @@ async fn handle_message<R: Runtime>(app: &AppHandle<R>, http: &reqwest::Client, 
     }
     let cmds = to_commands(&text);
     if cmds.is_empty() {
-        send(http, token, &chat, "Só entendo mensagens de texto por enquanto.").await;
+        send(
+            http,
+            token,
+            &chat,
+            "Só entendo mensagens de texto por enquanto.",
+        )
+        .await;
         return;
     }
 
@@ -150,8 +170,16 @@ fn list_day<R: Runtime>(app: &AppHandle<R>, offset: u64) -> String {
         .and_then(|s| s.get("tasks"))
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_default();
-    let mut tasks: Vec<&Value> = all.iter().filter(|t| t["date"].as_str() == Some(key.as_str())).collect();
-    tasks.sort_by(|a, b| a["order"].as_f64().unwrap_or(0.0).total_cmp(&b["order"].as_f64().unwrap_or(0.0)));
+    let mut tasks: Vec<&Value> = all
+        .iter()
+        .filter(|t| t["date"].as_str() == Some(key.as_str()))
+        .collect();
+    tasks.sort_by(|a, b| {
+        a["order"]
+            .as_f64()
+            .unwrap_or(0.0)
+            .total_cmp(&b["order"].as_f64().unwrap_or(0.0))
+    });
 
     if tasks.is_empty() {
         return format!("{title}: nenhuma tarefa.");
@@ -159,7 +187,11 @@ fn list_day<R: Runtime>(app: &AppHandle<R>, offset: u64) -> String {
     let lines: Vec<String> = tasks
         .iter()
         .map(|t| {
-            let mark = if t["status"].as_str() == Some("done") { "☑" } else { "☐" };
+            let mark = if t["status"].as_str() == Some("done") {
+                "☑"
+            } else {
+                "☐"
+            };
             format!("{mark} {}", t["text"].as_str().unwrap_or(""))
         })
         .collect();
@@ -196,7 +228,10 @@ async fn dispatch<R: Runtime>(app: &AppHandle<R>, cmds: Vec<Value>) -> Option<Va
     let (tx, rx) = oneshot::channel();
     pending.waiting.lock().unwrap().insert(id, tx);
 
-    if app.emit(AGENT_EVENT, json!({ "id": id, "cmds": cmds })).is_err() {
+    if app
+        .emit(AGENT_EVENT, json!({ "id": id, "cmds": cmds }))
+        .is_err()
+    {
         pending.waiting.lock().unwrap().remove(&id);
         return None;
     }
@@ -214,10 +249,23 @@ fn format_reply(result: &Value) -> String {
         .map(|c| format!("✓ {}{}", c["text"].as_str().unwrap_or(""), when(c)))
         .collect();
     lines.extend(rejected.iter().map(|r| {
-        let text: String = r["cmd"]["text"].as_str().unwrap_or("").chars().take(40).collect();
-        format!("✗ {} — {}", text, r["reason"].as_str().unwrap_or("recusada"))
+        let text: String = r["cmd"]["text"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(40)
+            .collect();
+        format!(
+            "✗ {} — {}",
+            text,
+            r["reason"].as_str().unwrap_or("recusada")
+        )
     }));
-    if lines.is_empty() { "Nada foi adicionado.".into() } else { lines.join("\n") }
+    if lines.is_empty() {
+        "Nada foi adicionado.".into()
+    } else {
+        lines.join("\n")
+    }
 }
 
 fn when(cmd: &Value) -> &'static str {
@@ -226,7 +274,11 @@ fn when(cmd: &Value) -> &'static str {
 
 fn when_on(cmd: &Value, today: chrono::NaiveDate) -> &'static str {
     let today = today.format("%Y-%m-%d").to_string();
-    if cmd["date"].as_str() == Some(today.as_str()) { "" } else { " (amanhã)" }
+    if cmd["date"].as_str() == Some(today.as_str()) {
+        ""
+    } else {
+        " (amanhã)"
+    }
 }
 
 async fn call<T: for<'de> Deserialize<'de>>(
@@ -247,31 +299,51 @@ async fn call<T: for<'de> Deserialize<'de>>(
         .map_err(|e| e.without_url().to_string())?;
     match (resp.ok, resp.result) {
         (true, Some(r)) => Ok(r),
-        _ => Err(resp.description.unwrap_or_else(|| format!("{method} falhou"))),
+        _ => Err(resp
+            .description
+            .unwrap_or_else(|| format!("{method} falhou"))),
     }
 }
 
 async fn send(http: &reqwest::Client, token: &str, chat: &str, text: &str) {
-    if let Err(e) = call::<Value>(http, token, "sendMessage", json!({ "chat_id": chat, "text": text })).await {
+    if let Err(e) = call::<Value>(
+        http,
+        token,
+        "sendMessage",
+        json!({ "chat_id": chat, "text": text }),
+    )
+    .await
+    {
         eprintln!("[telegram] sendMessage: {e}");
     }
 }
 
 fn config_value<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<Value> {
     let store = app.store(CONFIG_FILE).ok()?;
-    store.get("agent")?.get(key).cloned().filter(|v| !v.is_null())
+    store
+        .get("agent")?
+        .get(key)
+        .cloned()
+        .filter(|v| !v.is_null())
 }
 
 fn set_config_value<R: Runtime>(app: &AppHandle<R>, key: &str, value: Value) {
-    let Ok(store) = app.store(CONFIG_FILE) else { return };
-    let mut agent = store.get("agent").filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let Ok(store) = app.store(CONFIG_FILE) else {
+        return;
+    };
+    let mut agent = store
+        .get("agent")
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
     agent[key] = value;
     store.set("agent", agent);
     let _ = store.save();
 }
 
 fn agent_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
-    config_value(app, "agentEnabled").and_then(|v| v.as_bool()).unwrap_or(false)
+    config_value(app, "agentEnabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
 }
 
 // O offset confirma ao Telegram o que já foi lido, para não reprocessar mensagens ao reabrir o app.
@@ -302,12 +374,19 @@ mod tests {
     #[test]
     fn linha_simples_vira_tarefa_de_hoje() {
         let cmds = to_commands_on("comprar pão", day());
-        assert_eq!(cmds, vec![json!({ "type": "add_task", "text": "comprar pão", "date": "2026-12-31" })]);
+        assert_eq!(
+            cmds,
+            vec![json!({ "type": "add_task", "text": "comprar pão", "date": "2026-12-31" })]
+        );
     }
 
     #[test]
     fn prefixo_amanha_agenda_para_o_dia_seguinte() {
-        for text in ["amanhã: ligar no banco", "Amanha:ligar no banco", "AMANHÃ:   ligar no banco  "] {
+        for text in [
+            "amanhã: ligar no banco",
+            "Amanha:ligar no banco",
+            "AMANHÃ:   ligar no banco  ",
+        ] {
             let cmds = to_commands_on(text, day());
             assert_eq!(cmds.len(), 1, "{text}");
             assert_eq!(cmds[0]["date"], "2027-01-01");
@@ -317,11 +396,14 @@ mod tests {
 
     #[test]
     fn varias_linhas_ignorando_vazias_e_espacos() {
-        let cmds = to_commands_on("  a  
+        let cmds = to_commands_on(
+            "  a  
 
    
 amanhã: b
-c", day());
+c",
+            day(),
+        );
         let texts: Vec<&str> = cmds.iter().map(|c| c["text"].as_str().unwrap()).collect();
         assert_eq!(texts, ["a", "b", "c"]);
         assert_eq!(cmds[1]["date"], "2027-01-01");
@@ -336,24 +418,39 @@ c", day());
     #[test]
     fn when_marca_so_o_que_nao_e_hoje() {
         assert_eq!(when_on(&json!({ "date": "2026-12-31" }), day()), "");
-        assert_eq!(when_on(&json!({ "date": "2027-01-01" }), day()), " (amanhã)");
+        assert_eq!(
+            when_on(&json!({ "date": "2027-01-01" }), day()),
+            " (amanhã)"
+        );
     }
 
     #[test]
     fn format_reply_lista_aplicadas_e_recusadas() {
-        let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
+        let today = chrono::Local::now()
+            .date_naive()
+            .format("%Y-%m-%d")
+            .to_string();
         let result = json!({
             "applied": [{ "text": "pão", "date": today }],
             "rejected": [{ "cmd": { "text": "x".repeat(50) }, "reason": "texto passa de 280 caracteres" }],
         });
         let reply = format_reply(&result);
-        assert_eq!(reply, format!("✓ pão
-✗ {} — texto passa de 280 caracteres", "x".repeat(40)));
+        assert_eq!(
+            reply,
+            format!(
+                "✓ pão
+✗ {} — texto passa de 280 caracteres",
+                "x".repeat(40)
+            )
+        );
     }
 
     #[test]
     fn format_reply_sem_nada() {
         assert_eq!(format_reply(&json!({})), "Nada foi adicionado.");
-        assert_eq!(format_reply(&json!({ "rejected": [{ "cmd": null }] })), "✗  — recusada");
+        assert_eq!(
+            format_reply(&json!({ "rejected": [{ "cmd": null }] })),
+            "✗  — recusada"
+        );
     }
 }
