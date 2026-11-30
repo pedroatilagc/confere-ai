@@ -170,7 +170,7 @@ São arquivos JSON legíveis. Para fazer backup, basta copiar a pasta.
 
 ### Rodar e compilar
 
-Pré-requisitos: [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) e os [pré-requisitos do Tauri para Windows](https://tauri.app/start/prerequisites/) (WebView2 e Build Tools do Visual Studio).
+Pré-requisitos: [Node.js](https://nodejs.org) 22.12+ (o CI usa a 26 LTS), [Rust](https://rustup.rs) e os [pré-requisitos do Tauri para Windows](https://tauri.app/start/prerequisites/) (WebView2 e Build Tools do Visual Studio).
 
 ```bash
 npm install
