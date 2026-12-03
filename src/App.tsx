@@ -7,6 +7,7 @@ import { NoteOverlay } from "./views/NotesSheet";
 import { useTasks } from "./state/TaskContext";
 import { NoteOpenerContext } from "./state/noteOpener";
 import { useAgentInbox } from "./state/useAgentInbox";
+import { useUpdate } from "./state/useUpdate";
 import { Settings } from "./views/Settings";
 import { GearIcon } from "./components/Icons";
 
@@ -25,6 +26,7 @@ export default function App() {
   const [lastView, setLastView] = useState<View>("today");
 
   useAgentInbox();
+  const update = useUpdate();
 
   const openNote = useCallback(
     (task: Task) => {
@@ -99,6 +101,20 @@ export default function App() {
           {view === "history" && <History />}
           {view === "settings" && <Settings onClose={() => setView(lastView)} />}
         </main>
+        {update.state !== "idle" && (
+          <div className="update-line">
+            {update.state === "installing" ? (
+              "atualizando…"
+            ) : (
+              <>
+                nova versão disponível ·{" "}
+                <button className="update-link" onClick={update.install} title={update.version ? `Atualizar para ${update.version}` : undefined}>
+                  atualizar
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <div className="corner-btns">
           <button className="corner-btn" onClick={openSettings} aria-label="Configurações" title="Configurações (Ctrl + ,)">
             <GearIcon />

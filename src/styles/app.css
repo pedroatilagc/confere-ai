@@ -654,6 +654,21 @@ kbd {
 }
 .corner-btn:hover { color: var(--ink); border-color: var(--ink-3); }
 
+.update-line {
+  position: fixed;
+  left: 16px;
+  bottom: 18px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.update-link {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 150ms;
+}
+.update-link:hover { color: var(--ink); }
+
 .help {
   position: fixed;
   inset: 0;
