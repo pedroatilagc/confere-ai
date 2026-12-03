@@ -178,7 +178,7 @@ npm run tauri dev     # janela com hot-reload (sem autostart)
 npm run tauri build   # gera o instalador
 ```
 
-O instalador sai em `src-tauri/target/release/bundle/nsis/`.
+O instalador sai em `src-tauri/target/release/bundle/nsis/`. O build local não é assinado e não precisa de chave: os artefatos de atualização (`.sig` e `latest.json`) só são gerados pelo workflow de release, que passa `--config src-tauri/tauri.release.conf.json` e assina com a chave guardada nos secrets do GitHub.
 
 ### Arquitetura
 

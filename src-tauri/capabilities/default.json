@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões da janela principal: só o core e o store.",
+  "description": "Permissões da janela principal: core, store, atualização e reinício do app.",
   "windows": ["main"],
-  "permissions": ["core:default", "store:default"]
+  "permissions": ["core:default", "store:default", "updater:default", "process:allow-restart"]
 }
