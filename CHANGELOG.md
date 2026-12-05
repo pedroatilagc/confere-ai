@@ -1,0 +1,19 @@
+# Changelog
+
+## [1.1.0](https://github.com/pedroatilagc/confere-ai/compare/confereai-v0.1.0...confereai-v1.1.0) (2026-12-05)
+
+
+### Features
+
+* /hoje and /amanha telegram commands ([65d9760](https://github.com/pedroatilagc/confere-ai/commit/65d9760e9e3121cd020a7faa904d5a02b800ab3c))
+* per-task notes with highlighter, notes sheet and schema v2 ([d729f47](https://github.com/pedroatilagc/confere-ai/commit/d729f472165fe0fcaecd14bd28bad2fb2044b6b1))
+* pure task domain, AgentCommand contract, debug event channel and settings ([db6c534](https://github.com/pedroatilagc/confere-ai/commit/db6c53402ad1dca7d0085e1739775e1a23391e35))
+* signed auto-update via github releases with footer notice ([dc2af7a](https://github.com/pedroatilagc/confere-ai/commit/dc2af7aa1d9f07c651ecacb2ae3e846f3b041b4a))
+* signed auto-update via github releases with footer notice ([166a68b](https://github.com/pedroatilagc/confere-ai/commit/166a68b902370f48a7c2079f251673a693a67ac6))
+* telegram long polling in rust, keyring token, /start chat authorization ([e16aad2](https://github.com/pedroatilagc/confere-ai/commit/e16aad20c344c263fa34014a6ca7597bb5e580d6))
+
+
+### Bug Fixes
+
+* **kanban:** remove strike from done column, dim cards instead ([ef6ba41](https://github.com/pedroatilagc/confere-ai/commit/ef6ba41da2b6cbb25633ddb18e7a7b6fcf67176b))
+* tasks planned for tomorrow cannot be completed ([ad6de0c](https://github.com/pedroatilagc/confere-ai/commit/ad6de0c4662d666527d6945076b78015c4acc94b))
