@@ -180,6 +180,29 @@ npm run tauri build   # gera o instalador
 
 O instalador sai em `src-tauri/target/release/bundle/nsis/`. O build local não é assinado e não precisa de chave: os artefatos de atualização (`.sig` e `latest.json`) só são gerados pelo workflow de release, que passa `--config src-tauri/tauri.release.conf.json` e assina com a chave guardada nos secrets do GitHub.
 
+### Testes
+
+```bash
+npm test              # Vitest: regras de tarefas, datas e armazenamento
+npm run test:watch    # o mesmo, rodando a cada alteração
+npm run typecheck     # TypeScript sem gerar arquivos
+cd src-tauri && cargo test   # parser do bot e respostas do Telegram
+```
+
+Os testes do front rodam com o fuso fixo em `America/Sao_Paulo`, para darem o mesmo resultado em qualquer máquina.
+
+### CI
+
+A cada push na `main` e em todo pull request, o workflow [`ci.yml`](.github/workflows/ci.yml) roda no Windows: checagem de versão, typecheck, testes, build do front, `cargo fmt --check`, `cargo clippy -D warnings` e `cargo test`. A `main` só aceita merge com o CI verde.
+
+### Como sai uma release
+
+1. Os commits seguem [Conventional Commits](https://www.conventionalcommits.org/pt-br/): `fix:` gera versão de correção, `feat:` gera versão menor e `feat!:` ou `BREAKING CHANGE` gera versão maior.
+2. A cada push na `main`, o [release-please](.github/workflows/release-please.yml) abre ou atualiza um PR de release com o `CHANGELOG.md` e a nova versão em `package.json`, `src-tauri/Cargo.toml` e `src-tauri/Cargo.lock`.
+3. Ao fazer merge desse PR, o release-please cria a tag e uma release em rascunho, e chama o [`release.yml`](.github/workflows/release.yml).
+4. O `release.yml` confere a versão, compila o instalador, assina os artefatos de atualização e anexa ao rascunho o instalador, o `latest.json` e a cópia `ConfereAi-setup.exe`.
+5. Depois de revisar, a publicação do rascunho é manual. A partir daí, o botão de download aponta para a versão nova e os apps instalados mostram o aviso de atualização.
+
 ### Arquitetura
 
 ```
