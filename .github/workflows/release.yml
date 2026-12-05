@@ -1,11 +1,15 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*.*.*"]
   workflow_call:
     inputs:
       tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag já existente, por exemplo v1.1.0
         type: string
         required: true
 
@@ -17,11 +21,11 @@ jobs:
     name: Build e release em rascunho
     runs-on: windows-latest
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag }}
 
       - uses: actions/setup-node@v7
         with:
@@ -46,7 +50,6 @@ jobs:
         with:
           tagName: ${{ env.TAG }}
           releaseName: ConfereAí ${{ env.TAG }}
-          releaseBody: Veja o CHANGELOG para os detalhes desta versão.
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
