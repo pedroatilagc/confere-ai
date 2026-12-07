@@ -8,6 +8,7 @@ import { ChalkCheckbox, Strike } from "./Chalk";
 import { NoteIcon, TelegramIcon } from "./Icons";
 import { TaskMenu } from "./TaskMenu";
 import { ConfirmPopover } from "./ConfirmPopover";
+import { MAX_TASK_TEXT } from "../lib/tasks";
 
 interface Props {
   task: Task;
@@ -108,6 +109,7 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
         <input
           className="task-edit"
           autoFocus
+          maxLength={MAX_TASK_TEXT}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={save}
