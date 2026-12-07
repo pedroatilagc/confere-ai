@@ -22,6 +22,12 @@ describe("migrate", () => {
     expect(migrate({ version: 2, tasks })).toEqual(tasks);
   });
 
+  it("abre arquivo v2 e mantém subtarefas no v3", () => {
+    const tasks = [{ ...task("a", "2026-11-28"), subtasks: [{ id: "s1", text: "p", done: true, order: 1 }] }];
+    expect(migrate({ version: 2, tasks })).toEqual(tasks);
+    expect(migrate({ version: 3, tasks })).toEqual(tasks);
+  });
+
   it("trata dados corrompidos como lista vazia", () => {
     expect(migrate({})).toEqual([]);
     expect(migrate({ version: 1, tasks: "lixo" })).toEqual([]);
@@ -37,6 +43,11 @@ describe("purgeOld", () => {
       task("amanha", "2026-11-29"),
     ];
     expect(purgeOld(tasks, "2026-11-28").map((t) => t.id)).toEqual(["hoje", "seis", "amanha"]);
+  });
+
+  it("apaga junto as subtarefas da tarefa antiga", () => {
+    const old = { ...task("velha", "2026-11-21"), subtasks: [{ id: "s1", text: "p", done: false, order: 1 }] };
+    expect(purgeOld([old, task("hoje", "2026-11-28")], "2026-11-28").map((t) => t.id)).toEqual(["hoje"]);
   });
 
   it("funciona na virada de mês", () => {

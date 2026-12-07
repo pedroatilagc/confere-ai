@@ -1,8 +1,10 @@
 import type { JSONContent } from "@tiptap/react";
-import { NOTE_LIMIT, type AgentCommand, type Source, type Status, type Task } from "../types";
+import { NOTE_LIMIT, type AgentCommand, type Source, type Status, type Subtask, type Task } from "../types";
 import { addDays } from "./dates";
 
 export const MAX_TASK_TEXT = 280;
+export const MAX_SUBTASKS = 12;
+export const MAX_SUBTASK_TEXT = 140;
 
 const nowIso = () => new Date().toISOString();
 
@@ -38,11 +40,14 @@ export const editTask = (tasks: Task[], id: string, text: string): Task[] =>
   tasks.map((t) => (t.id === id ? { ...t, text } : t));
 
 export const setStatus = (tasks: Task[], id: string, status: Status, today: string, now = nowIso()): Task[] =>
-  tasks.map((t) =>
-    t.id === id && t.date <= today
-      ? { ...t, status, completedAt: status === "done" ? now : undefined }
-      : t,
-  );
+  tasks.map((t) => {
+    if (t.id !== id || t.date > today) return t;
+    const next: Task = { ...t, status, completedAt: status === "done" ? now : undefined };
+    if (t.subtasks && status === "done") return withSubtasks(next, t.subtasks.map((s) => ({ ...s, done: true })));
+    if (t.subtasks && t.status === "done" && status !== "done")
+      return withSubtasks(next, t.subtasks.map((s) => ({ ...s, done: false })));
+    return next;
+  });
 
 export const removeTask = (tasks: Task[], id: string): Task[] => tasks.filter((t) => t.id !== id);
 
@@ -62,6 +67,59 @@ export function setNote(tasks: Task[], id: string, doc: JSONContent, text: strin
     return { ...t, note: { doc, text: text.slice(0, NOTE_LIMIT), updatedAt: now } };
   });
 }
+
+function withSubtasks(task: Task, list: Subtask[]): Task {
+  const { subtasks: _old, ...rest } = task;
+  return list.length ? { ...rest, subtasks: list } : rest;
+}
+
+const updateTask = (tasks: Task[], id: string, fn: (t: Task) => Task): Task[] =>
+  tasks.map((t) => (t.id === id ? fn(t) : t));
+
+export function addSubtask(tasks: Task[], taskId: string, text: string, id: string = crypto.randomUUID()): Task[] {
+  return updateTask(tasks, taskId, (t) => {
+    const list = t.subtasks ?? [];
+    if (list.length >= MAX_SUBTASKS) return t;
+    const order = Math.max(0, ...list.map((s) => s.order)) + 1;
+    const next = withSubtasks(t, [...list, { id, text, done: false, order }]);
+    return t.status === "done" ? { ...next, status: "doing", completedAt: undefined } : next;
+  });
+}
+
+export const editSubtask = (tasks: Task[], taskId: string, subId: string, text: string): Task[] =>
+  updateTask(tasks, taskId, (t) =>
+    t.subtasks ? withSubtasks(t, t.subtasks.map((s) => (s.id === subId ? { ...s, text } : s))) : t,
+  );
+
+export function toggleSubtask(tasks: Task[], taskId: string, subId: string, today: string, now = nowIso()): Task[] {
+  return updateTask(tasks, taskId, (t) => {
+    if (t.date > today || !t.subtasks?.some((s) => s.id === subId)) return t;
+    const list = t.subtasks.map((s) => (s.id === subId ? { ...s, done: !s.done } : s));
+    const next = withSubtasks(t, list);
+    const toggled = list.find((s) => s.id === subId)!;
+    if (toggled.done && list.every((s) => s.done)) return { ...next, status: "done", completedAt: now };
+    if (!toggled.done && t.status === "done") return { ...next, status: "doing", completedAt: undefined };
+    return next;
+  });
+}
+
+export const removeSubtask = (tasks: Task[], taskId: string, subId: string): Task[] =>
+  updateTask(tasks, taskId, (t) => (t.subtasks ? withSubtasks(t, t.subtasks.filter((s) => s.id !== subId)) : t));
+
+export const reorderSubtasks = (tasks: Task[], taskId: string, ids: string[]): Task[] =>
+  updateTask(tasks, taskId, (t) =>
+    t.subtasks
+      ? withSubtasks(
+          t,
+          t.subtasks
+            .map((s) => (ids.includes(s.id) ? { ...s, order: ids.indexOf(s.id) } : s))
+            .sort((a, b) => a.order - b.order),
+        )
+      : t,
+  );
+
+export const subtaskProgress = (task: Task) =>
+  task.subtasks?.length ? { done: task.subtasks.filter((s) => s.done).length, total: task.subtasks.length } : null;
 
 export interface Rejected {
   cmd: unknown;
@@ -85,27 +143,54 @@ export function applyCommands(tasks: Task[], cmds: unknown, today: string, sourc
   }
 
   for (const raw of cmds) {
-    const reason = validate(raw, today, tomorrow);
+    const reason = validate(raw, next, today, tomorrow);
     if (reason) {
       rejected.push({ cmd: raw, reason });
       continue;
     }
     const cmd = raw as AgentCommand;
-    next = addTask(next, { text: cmd.text.trim(), date: cmd.date, status: cmd.status ?? "todo", source });
+    if (cmd.type === "add_task") {
+      next = addTask(next, { text: cmd.text.trim(), date: cmd.date, status: cmd.status ?? "todo", source });
+    } else if (cmd.type === "add_subtask") {
+      next = addSubtask(next, cmd.taskId, cmd.text.trim());
+    } else {
+      next = toggleSubtask(next, cmd.taskId, cmd.subtaskId, today);
+    }
     applied.push(cmd);
   }
 
   return { tasks: next, applied, rejected };
 }
 
-function validate(raw: unknown, today: string, tomorrow: string): string | null {
+function validate(raw: unknown, tasks: Task[], today: string, tomorrow: string): string | null {
   if (typeof raw !== "object" || raw === null) return "comando não é um objeto";
   const c = raw as Record<string, unknown>;
+  if (c.type === "add_subtask") return validateAddSubtask(c, tasks);
+  if (c.type === "complete_subtask") return validateCompleteSubtask(c, tasks, today);
   if (c.type !== "add_task") return `tipo desconhecido: ${String(c.type)}`;
   if (typeof c.text !== "string" || !c.text.trim()) return "texto vazio";
   if (c.text.trim().length > MAX_TASK_TEXT) return `texto passa de ${MAX_TASK_TEXT} caracteres`;
   if (c.date !== today && c.date !== tomorrow) return "data precisa ser hoje ou amanhã";
   if (c.status !== undefined && c.status !== "todo" && c.status !== "doing") return "status precisa ser todo ou doing";
   if (c.status === "doing" && c.date === tomorrow) return "tarefa de amanhã não pode estar em andamento";
+  return null;
+}
+
+function validateAddSubtask(c: Record<string, unknown>, tasks: Task[]): string | null {
+  const task = tasks.find((t) => t.id === c.taskId);
+  if (!task) return "tarefa não encontrada";
+  if (typeof c.text !== "string" || !c.text.trim()) return "texto vazio";
+  if (c.text.trim().length > MAX_SUBTASK_TEXT) return `texto passa de ${MAX_SUBTASK_TEXT} caracteres`;
+  if ((task.subtasks?.length ?? 0) >= MAX_SUBTASKS) return `tarefa já tem ${MAX_SUBTASKS} subtarefas`;
+  return null;
+}
+
+function validateCompleteSubtask(c: Record<string, unknown>, tasks: Task[], today: string): string | null {
+  const task = tasks.find((t) => t.id === c.taskId);
+  if (!task) return "tarefa não encontrada";
+  const sub = task.subtasks?.find((s) => s.id === c.subtaskId);
+  if (!sub) return "subtarefa não encontrada";
+  if (task.date > today) return "tarefa de amanhã não pode ser concluída";
+  if (sub.done) return "subtarefa já concluída";
   return null;
 }

@@ -5,7 +5,7 @@ import { addDays } from "./dates";
 let store: Promise<Store> | null = null;
 const getStore = () => (store ??= load("tasks.json", { defaults: {}, autoSave: false }));
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 interface RawData {
   version?: number;
@@ -19,6 +19,10 @@ export function migrate(raw: RawData): Task[] {
 
   if (version < 2) {
     version = 2;
+  }
+
+  if (version < 3) {
+    version = 3;
   }
 
   return tasks;
