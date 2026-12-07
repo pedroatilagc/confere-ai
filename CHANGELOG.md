@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/pedroatilagc/confere-ai/compare/v1.1.0...v1.1.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ui:** enforce 280-character limit in task inputs ([3251720](https://github.com/pedroatilagc/confere-ai/commit/32517204dac929dd2ca0b57c9ed1b327a2413569))
+* **ui:** enforce 280-character limit in task inputs ([f9e0402](https://github.com/pedroatilagc/confere-ai/commit/f9e0402dd8da7f2198c463cfee51bdcf6c0ebc78))
+
 ## [1.1.0](https://github.com/pedroatilagc/confere-ai/compare/confereai-v0.1.0...confereai-v1.1.0) (2026-12-05)
 
 
