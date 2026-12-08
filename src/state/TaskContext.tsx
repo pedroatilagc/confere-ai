@@ -19,6 +19,11 @@ interface TaskApi {
   moveToToday(id: string): void;
   reorder(orderedIds: string[]): void;
   setNote(id: string, doc: JSONContent, text: string): void;
+  addSubtask(taskId: string, text: string): void;
+  editSubtask(taskId: string, subId: string, text: string): void;
+  toggleSubtask(taskId: string, subId: string): void;
+  removeSubtask(taskId: string, subId: string): void;
+  reorderSubtasks(taskId: string, ids: string[]): void;
   applyAgent(cmds: unknown): Pick<domain.ApplyResult, "applied" | "rejected">;
 }
 
@@ -61,6 +66,11 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     moveToToday: (id) => change((ts) => domain.moveToToday(ts, id, today)),
     reorder: (ids) => change((ts) => domain.reorder(ts, ids)),
     setNote: (id, doc, text) => change((ts) => domain.setNote(ts, id, doc, text)),
+    addSubtask: (taskId, text) => change((ts) => domain.addSubtask(ts, taskId, text)),
+    editSubtask: (taskId, subId, text) => change((ts) => domain.editSubtask(ts, taskId, subId, text)),
+    toggleSubtask: (taskId, subId) => change((ts) => domain.toggleSubtask(ts, taskId, subId, today)),
+    removeSubtask: (taskId, subId) => change((ts) => domain.removeSubtask(ts, taskId, subId, today)),
+    reorderSubtasks: (taskId, ids) => change((ts) => domain.reorderSubtasks(ts, taskId, ids)),
     applyAgent: (cmds) => {
       const result = domain.applyCommands(tasksRef.current ?? [], cmds, today);
       tasksRef.current = result.tasks;

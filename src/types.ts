@@ -11,6 +11,13 @@ export interface Note {
   updatedAt: string;
 }
 
+export interface Subtask {
+  id: string;
+  text: string;
+  done: boolean;
+  order: number;
+}
+
 export interface Task {
   id: string;
   text: string;
@@ -21,14 +28,18 @@ export interface Task {
   completedAt?: string;
   note?: Note;
   source?: Source;
+  subtasks?: Subtask[];
 }
 
-export type AgentCommand = {
-  type: "add_task";
-  text: string;
-  date: string;
-  status?: "todo" | "doing";
-};
+export type AgentCommand =
+  | {
+      type: "add_task";
+      text: string;
+      date: string;
+      status?: "todo" | "doing";
+    }
+  | { type: "add_subtask"; taskId: string; text: string }
+  | { type: "complete_subtask"; taskId: string; subtaskId: string };
 
 export type View = "today" | "tomorrow" | "pending" | "history" | "settings";
 export type Mode = "list" | "kanban" | "notes";

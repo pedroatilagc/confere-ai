@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../types";
-import { MAX_TASK_TEXT, addTask, applyCommands, moveToToday, removeTask, setNote, setStatus } from "./tasks";
+import {
+  MAX_SUBTASKS,
+  MAX_SUBTASK_TEXT,
+  MAX_TASK_TEXT,
+  addSubtask,
+  addTask,
+  applyCommands,
+  editSubtask,
+  moveToToday,
+  removeSubtask,
+  removeTask,
+  reorderSubtasks,
+  setNote,
+  setStatus,
+  subtaskProgress,
+  toggleSubtask,
+} from "./tasks";
 
 const TODAY = "2026-11-28";
 const TOMORROW = "2026-11-29";
@@ -120,5 +136,182 @@ describe("applyCommands", () => {
     const r = applyCommands([], [{ type: "add_task", text: "a", date: TODAY }, {}], TODAY);
     expect(r.applied).toHaveLength(1);
     expect(r.rejected).toHaveLength(1);
+  });
+});
+
+const withSubs = (over: Partial<Task>, done: boolean[]): Task =>
+  task({
+    ...over,
+    subtasks: done.map((d, i) => ({ id: `s${i + 1}`, text: `passo ${i + 1}`, done: d, order: i + 1 })),
+  });
+
+describe("subtarefas: edição", () => {
+  it("adiciona no fim com ordem crescente", () => {
+    let tasks = addSubtask([task({})], "x", "a", "s1");
+    tasks = addSubtask(tasks, "x", "b", "s2");
+    expect(tasks[0].subtasks).toEqual([
+      { id: "s1", text: "a", done: false, order: 1 },
+      { id: "s2", text: "b", done: false, order: 2 },
+    ]);
+  });
+
+  it("aceita até 12 subtarefas e ignora a 13ª", () => {
+    let tasks = [task({})];
+    for (let i = 0; i < MAX_SUBTASKS + 1; i++) tasks = addSubtask(tasks, "x", `p${i}`, `s${i}`);
+    expect(tasks[0].subtasks).toHaveLength(MAX_SUBTASKS);
+  });
+
+  it("edita o texto", () => {
+    const [t] = editSubtask([withSubs({}, [false])], "x", "s1", "novo");
+    expect(t.subtasks?.[0].text).toBe("novo");
+  });
+
+  it("remover a última apaga o campo", () => {
+    const [t] = removeSubtask([withSubs({}, [false])], "x", "s1", TODAY);
+    expect(t).not.toHaveProperty("subtasks");
+  });
+
+  it("reordena", () => {
+    const [t] = reorderSubtasks([withSubs({}, [false, false, false])], "x", ["s3", "s1", "s2"]);
+    expect(t.subtasks?.map((s) => s.id)).toEqual(["s3", "s1", "s2"]);
+  });
+
+  it("calcula o progresso a partir das subtarefas", () => {
+    expect(subtaskProgress(withSubs({}, [true, false, false]))).toEqual({ done: 1, total: 3 });
+    expect(subtaskProgress(task({}))).toBeNull();
+  });
+});
+
+describe("subtarefas: regras de status", () => {
+  it("1. concluir a última aberta conclui a mãe", () => {
+    const [t] = toggleSubtask([withSubs({ status: "doing" }, [true, false])], "x", "s2", TODAY, NOW);
+    expect(t).toMatchObject({ status: "done", completedAt: NOW });
+  });
+
+  it("1. concluir uma que não é a última não conclui a mãe", () => {
+    const [t] = toggleSubtask([withSubs({}, [false, false])], "x", "s1", TODAY, NOW);
+    expect(t.status).toBe("todo");
+  });
+
+  it("2. desmarcar numa mãe concluída volta para fazendo", () => {
+    const [t] = toggleSubtask([withSubs({ status: "done", completedAt: NOW }, [true, true])], "x", "s1", TODAY, NOW);
+    expect(t.status).toBe("doing");
+    expect(t.completedAt).toBeUndefined();
+  });
+
+  it("3. concluir a mãe conclui todas as subtarefas", () => {
+    const [t] = setStatus([withSubs({}, [false, true])], "x", "done", TODAY, NOW);
+    expect(t.subtasks?.every((s) => s.done)).toBe(true);
+  });
+
+  it.each(["todo", "doing"] as const)("4. reabrir a mãe (done → %s) reabre as subtarefas", (status) => {
+    const [t] = setStatus([withSubs({ status: "done", completedAt: NOW }, [true, true])], "x", status, TODAY, NOW);
+    expect(t.subtasks?.some((s) => s.done)).toBe(false);
+  });
+
+  it("5. adicionar numa mãe concluída volta para fazendo", () => {
+    const [t] = addSubtask([withSubs({ status: "done", completedAt: NOW }, [true])], "x", "mais", "s9");
+    expect(t.status).toBe("doing");
+    expect(t.completedAt).toBeUndefined();
+  });
+
+  it("6. todo ↔ doing não mexe nas subtarefas", () => {
+    const before = withSubs({}, [true, false]);
+    const [t] = setStatus([before], "x", "doing", TODAY, NOW);
+    expect(t.subtasks).toEqual(before.subtasks);
+    const [back] = setStatus([t], "x", "todo", TODAY, NOW);
+    expect(back.subtasks).toEqual(before.subtasks);
+  });
+
+  it("7. em tarefa de amanhã não dá para concluir subtarefa", () => {
+    const before = [withSubs({ date: TOMORROW }, [false])];
+    expect(toggleSubtask(before, "x", "s1", TODAY, NOW)).toEqual(before);
+    expect(setStatus(before, "x", "done", TODAY, NOW)).toEqual(before);
+  });
+
+  it("7. em tarefa de amanhã dá para criar, editar, reordenar e apagar", () => {
+    let tasks = addSubtask([withSubs({ date: TOMORROW }, [false])], "x", "b", "s2");
+    tasks = editSubtask(tasks, "x", "s2", "c");
+    tasks = reorderSubtasks(tasks, "x", ["s2", "s1"]);
+    tasks = removeSubtask(tasks, "x", "s1", TODAY);
+    expect(tasks[0].subtasks).toEqual([{ id: "s2", text: "c", done: false, order: 0 }]);
+  });
+
+  it("apagar a única aberta conclui a mãe", () => {
+    const [t] = removeSubtask([withSubs({ status: "doing" }, [true, true, false])], "x", "s3", TODAY, NOW);
+    expect(t).toMatchObject({ status: "done", completedAt: NOW });
+  });
+
+  it("apagar uma aberta com outras abertas não conclui a mãe", () => {
+    const [t] = removeSubtask([withSubs({}, [true, false, false])], "x", "s3", TODAY, NOW);
+    expect(t.status).toBe("todo");
+  });
+
+  it("apagar a última subtarefa não conclui a mãe", () => {
+    const [t] = removeSubtask([withSubs({}, [false])], "x", "s1", TODAY, NOW);
+    expect(t.status).toBe("todo");
+  });
+
+  it("em tarefa de amanhã apagar a aberta não conclui a mãe", () => {
+    const [t] = removeSubtask([withSubs({ date: TOMORROW }, [true, false])], "x", "s2", TODAY, NOW);
+    expect(t.status).toBe("todo");
+  });
+
+  it("8. trazer para hoje leva as subtarefas e o progresso", () => {
+    const before = withSubs({ date: "2026-11-25" }, [true, false]);
+    const [t] = moveToToday([before], "x", TODAY);
+    expect(t.subtasks).toEqual(before.subtasks);
+  });
+
+  it("9. apagar a mãe leva as subtarefas", () => {
+    expect(removeTask([withSubs({}, [false])], "x")).toEqual([]);
+  });
+});
+
+describe("applyCommands com subtarefas", () => {
+  it("adiciona subtarefa a tarefa existente", () => {
+    const r = applyCommands([task({})], [{ type: "add_subtask", taskId: "x", text: "  passo  " }], TODAY);
+    expect(r.rejected).toEqual([]);
+    expect(r.tasks[0].subtasks?.[0]).toMatchObject({ text: "passo", done: false });
+  });
+
+  it("conclui subtarefa e aplica as regras de status", () => {
+    const r = applyCommands([withSubs({}, [false])], [{ type: "complete_subtask", taskId: "x", subtaskId: "s1" }], TODAY);
+    expect(r.applied).toHaveLength(1);
+    expect(r.tasks[0].status).toBe("done");
+  });
+
+  it("valida sobre o estado acumulado do lote", () => {
+    const r = applyCommands(
+      [task({})],
+      [
+        { type: "add_subtask", taskId: "x", text: "a" },
+        { type: "complete_subtask", taskId: "x", subtaskId: "nao-existe" },
+      ],
+      TODAY,
+    );
+    expect(r.applied).toHaveLength(1);
+    expect(r.rejected[0].reason).toBe("subtarefa não encontrada");
+  });
+
+  it("aceita exatamente 140 caracteres", () => {
+    const r = applyCommands([task({})], [{ type: "add_subtask", taskId: "x", text: "a".repeat(MAX_SUBTASK_TEXT) }], TODAY);
+    expect(r.applied).toHaveLength(1);
+  });
+
+  it.each([
+    [[task({})], { type: "add_subtask", taskId: "nada", text: "a" }, "tarefa não encontrada"],
+    [[task({})], { type: "add_subtask", taskId: "x", text: "  " }, "texto vazio"],
+    [[task({})], { type: "add_subtask", taskId: "x", text: "a".repeat(MAX_SUBTASK_TEXT + 1) }, `texto passa de ${MAX_SUBTASK_TEXT} caracteres`],
+    [[withSubs({}, Array(MAX_SUBTASKS).fill(false))], { type: "add_subtask", taskId: "x", text: "a" }, `tarefa já tem ${MAX_SUBTASKS} subtarefas`],
+    [[task({})], { type: "complete_subtask", taskId: "nada", subtaskId: "s1" }, "tarefa não encontrada"],
+    [[withSubs({}, [false])], { type: "complete_subtask", taskId: "x", subtaskId: "s9" }, "subtarefa não encontrada"],
+    [[withSubs({ date: TOMORROW }, [false])], { type: "complete_subtask", taskId: "x", subtaskId: "s1" }, "tarefa de amanhã não pode ser concluída"],
+    [[withSubs({}, [true])], { type: "complete_subtask", taskId: "x", subtaskId: "s1" }, "subtarefa já concluída"],
+    [[task({})], { type: "add_subtask" }, "tarefa não encontrada"],
+  ])("recusa %#: %j", (tasks, cmd, reason) => {
+    const r = applyCommands(tasks, [cmd], TODAY);
+    expect(r.tasks).toEqual(tasks);
+    expect(r.rejected).toEqual([{ cmd, reason }]);
   });
 });

@@ -3,10 +3,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 interface Props {
   hasNote: boolean;
   onNotes(): void;
+  onAddSubtask(): void;
   onDelete(): void;
 }
 
-export function TaskMenu({ hasNote, onNotes, onDelete }: Props) {
+export function TaskMenu({ hasNote, onNotes, onAddSubtask, onDelete }: Props) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -60,6 +61,9 @@ export function TaskMenu({ hasNote, onNotes, onDelete }: Props) {
         <div ref={menu} className="menu" role="menu" onKeyDown={onKeyDown}>
           <button role="menuitem" tabIndex={-1} onClick={() => pick(onNotes)}>
             {hasNote ? "Notas" : "Adicionar nota"}
+          </button>
+          <button role="menuitem" tabIndex={-1} onClick={() => pick(onAddSubtask)}>
+            Adicionar subtarefa
           </button>
           <button role="menuitem" tabIndex={-1} onClick={() => pick(onDelete)}>
             Apagar

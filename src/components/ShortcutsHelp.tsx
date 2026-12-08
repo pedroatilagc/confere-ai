@@ -7,6 +7,7 @@ const SHORTCUTS: [string, string][] = [
   ["↑ ↓", "Andar entre tarefas"],
   ["Espaço", "Concluir ou reabrir"],
   ["Enter · F2", "Editar"],
+  ["Tab", "Adicionar passo"],
   ["Delete", "Apagar"],
   ["Esc", "Cancelar ou fechar"],
 ];

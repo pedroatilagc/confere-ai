@@ -1,3 +1,4 @@
+import { SubCount } from "../components/SubCount";
 import type { Mode, Task } from "../types";
 import { tasksOn, useTasks } from "../state/TaskContext";
 import { addDays, formatDay } from "../lib/dates";
@@ -133,6 +134,7 @@ export function History() {
                       {t.text}
                       {t.status === "done" && <Strike seed={t.id} />}
                     </span>
+                    {t.status !== "done" && <SubCount task={t} suffix=" passos" />}
                   </li>
                 ))}
               </ul>

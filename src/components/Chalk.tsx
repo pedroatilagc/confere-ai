@@ -1,15 +1,72 @@
+import { useLayoutEffect, useRef, useState } from "react";
+
 const STRIKES = [
   "M1 11 C 18 8, 38 13, 58 10 S 88 8, 99 12",
   "M1 10 C 14 13, 34 8, 54 11 S 84 13, 99 9",
   "M1 12 C 24 9, 44 12, 64 9 S 87 12, 99 10",
 ];
 
+interface Line {
+  top: number;
+  left: number;
+  width: number;
+}
+
+function measureLines(host: HTMLElement): Line[] {
+  const base = host.getBoundingClientRect();
+  const range = document.createRange();
+  const lines: { top: number; bottom: number; left: number; right: number }[] = [];
+  for (const node of Array.from(host.childNodes)) {
+    if (node.nodeType !== Node.TEXT_NODE) continue;
+    range.selectNodeContents(node);
+    for (const r of Array.from(range.getClientRects())) {
+      if (!r.width) continue;
+      const same = lines.find((l) => Math.abs((l.top + l.bottom) / 2 - (r.top + r.bottom) / 2) < r.height / 2);
+      if (same) {
+        same.left = Math.min(same.left, r.left);
+        same.right = Math.max(same.right, r.right);
+      } else lines.push({ top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+    }
+  }
+  return lines.map((l) => ({
+    top: l.top - base.top + (l.bottom - l.top) * 0.52,
+    left: l.left - base.left,
+    width: l.right - l.left,
+  }));
+}
+
 export function Strike({ seed }: { seed: string }) {
-  const d = STRIKES[seed.charCodeAt(0) % STRIKES.length];
+  const ref = useRef<HTMLSpanElement>(null);
+  const [lines, setLines] = useState<Line[]>([]);
+
+  useLayoutEffect(() => {
+    const host = ref.current?.parentElement;
+    if (!host) return;
+    const update = () => setLines(measureLines(host));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <svg className="strike" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden>
-      <path d={d} pathLength={1} />
-    </svg>
+    <span ref={ref} className="strike-lines" aria-hidden>
+      {lines.map((l, i) => (
+        <svg
+          key={i}
+          className="strike"
+          viewBox="0 0 100 20"
+          preserveAspectRatio="none"
+          style={{ top: l.top, left: l.left - 3, width: l.width + 6 }}
+        >
+          <path
+            d={STRIKES[(seed.charCodeAt(0) + i) % STRIKES.length]}
+            pathLength={1}
+            style={{ animationDelay: `${i * 140}ms` }}
+          />
+        </svg>
+      ))}
+    </span>
   );
 }
 
