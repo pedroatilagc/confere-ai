@@ -1,0 +1,96 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "add_task",
+      "description": "Cria uma tarefa em hoje ou amanhã.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 280, "description": "Texto curto da tarefa, com as palavras do usuário." },
+          "day": { "type": "string", "enum": ["today", "tomorrow"] }
+        },
+        "required": ["text", "day"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_subtask",
+      "description": "Adiciona um passo (subtarefa) a uma tarefa existente. Máximo de 12 passos por tarefa.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string", "description": "Id obtido em list_tasks." },
+          "text": { "type": "string", "minLength": 1, "maxLength": 140 }
+        },
+        "required": ["task_id", "text"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "complete_task",
+      "description": "Marca uma tarefa de hoje como concluída. Conclui também os passos dela.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string", "description": "Id obtido em list_tasks." }
+        },
+        "required": ["task_id"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "complete_subtask",
+      "description": "Marca um passo de uma tarefa de hoje como concluído.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string", "description": "Id obtido em list_tasks." },
+          "subtask_id": { "type": "string", "description": "Id do passo obtido em list_tasks." }
+        },
+        "required": ["task_id", "subtask_id"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "move_task",
+      "description": "Move uma tarefa entre hoje e amanhã.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string", "description": "Id obtido em list_tasks." },
+          "day": { "type": "string", "enum": ["today", "tomorrow"] }
+        },
+        "required": ["task_id", "day"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_tasks",
+      "description": "Lista as tarefas de um dia, com id, texto, status e passos.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "day": { "type": "string", "enum": ["today", "tomorrow"] }
+        },
+        "required": ["day"],
+        "additionalProperties": false
+      }
+    }
+  }
+]

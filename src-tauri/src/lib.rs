@@ -1,4 +1,4 @@
-mod agent;
+pub mod agent;
 mod secrets;
 mod telegram;
 

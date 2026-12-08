@@ -268,7 +268,19 @@ fn format_reply(result: &Value) -> String {
     let rejected = result["rejected"].as_array().unwrap_or(&empty);
     let mut lines: Vec<String> = applied
         .iter()
-        .map(|c| format!("✓ {}{}", c["text"].as_str().unwrap_or(""), when(c)))
+        .map(|c| match c["type"].as_str() {
+            Some("complete_task") => "✓ tarefa concluída".to_string(),
+            Some("complete_subtask") => "✓ passo concluído".to_string(),
+            Some("move_task") => format!(
+                "✓ tarefa movida para {}",
+                if when(c).is_empty() {
+                    "hoje"
+                } else {
+                    "amanhã"
+                }
+            ),
+            _ => format!("✓ {}{}", c["text"].as_str().unwrap_or(""), when(c)),
+        })
         .collect();
     lines.extend(rejected.iter().map(|r| {
         let text: String = r["cmd"]["text"]
@@ -497,6 +509,26 @@ c",
 ✗ {} — texto passa de 280 caracteres",
                 "x".repeat(40)
             )
+        );
+    }
+
+    #[test]
+    fn format_reply_descreve_comandos_sem_texto() {
+        let today = chrono::Local::now().date_naive();
+        let tomorrow = (today + chrono::Days::new(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let result = json!({
+            "applied": [
+                { "type": "complete_task", "taskId": "a" },
+                { "type": "move_task", "taskId": "b", "date": tomorrow }
+            ],
+            "rejected": []
+        });
+        assert_eq!(
+            format_reply(&result),
+            "✓ tarefa concluída
+✓ tarefa movida para amanhã"
         );
     }
 
