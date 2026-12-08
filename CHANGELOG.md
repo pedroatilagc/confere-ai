@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.0](https://github.com/pedroatilagc/confere-ai/compare/v1.1.1...v1.2.0) (2026-12-08)
+
+
+### Features
+
+* subtask domain rules, schema v3 and agent commands ([8e8601a](https://github.com/pedroatilagc/confere-ai/commit/8e8601ae64c0035547a905950526edfb568eb147))
+* subtask progress in kanban, notes, history and telegram lists ([dee578d](https://github.com/pedroatilagc/confere-ai/commit/dee578d9db979afb48850b098bdd953e842ad06c))
+* subtasks in task lists with inline edit, reorder and keyboard support ([217068b](https://github.com/pedroatilagc/confere-ai/commit/217068b5f59e7694c16b95673d4d194ef987ddfa))
+
 ## [1.1.1](https://github.com/pedroatilagc/confere-ai/compare/v1.1.0...v1.1.1) (2026-12-07)
 
 
