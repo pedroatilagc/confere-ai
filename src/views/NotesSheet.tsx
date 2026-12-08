@@ -1,3 +1,4 @@
+import { SubCount } from "../components/SubCount";
 import { useState } from "react";
 import type { Task } from "../types";
 import { formatDay } from "../lib/dates";
@@ -27,6 +28,7 @@ export function NotesSheet({ tasks, focusId }: { tasks: Task[]; focusId?: string
           >
             {t.note && <span className="sheet-dot" aria-label="tem nota" />}
             {t.text}
+            <SubCount task={t} />
           </button>
         ))}
       </div>

@@ -181,6 +181,10 @@ fn list_day<R: Runtime>(app: &AppHandle<R>, offset: u64) -> String {
             .total_cmp(&b["order"].as_f64().unwrap_or(0.0))
     });
 
+    format_day(title, &tasks)
+}
+
+fn format_day(title: &str, tasks: &[&Value]) -> String {
     if tasks.is_empty() {
         return format!("{title}: nenhuma tarefa.");
     }
@@ -192,10 +196,28 @@ fn list_day<R: Runtime>(app: &AppHandle<R>, offset: u64) -> String {
             } else {
                 "☐"
             };
-            format!("{mark} {}", t["text"].as_str().unwrap_or(""))
+            let text = t["text"].as_str().unwrap_or("");
+            match t["subtasks"].as_array().filter(|s| !s.is_empty()) {
+                Some(subs) => {
+                    let done = subs
+                        .iter()
+                        .filter(|s| s["done"].as_bool() == Some(true))
+                        .count();
+                    format!("{mark} {text} ({done}/{})", subs.len())
+                }
+                None => format!("{mark} {text}"),
+            }
         })
         .collect();
-    format!("{title} ({})\n{}", tasks.len(), lines.join("\n"))
+    format!(
+        "{title} ({})
+{}",
+        tasks.len(),
+        lines.join(
+            "
+"
+        )
+    )
 }
 
 fn to_commands(text: &str) -> Vec<Value> {
@@ -369,6 +391,39 @@ mod tests {
 
     fn day() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
+    }
+
+    #[test]
+    fn dia_vazio() {
+        assert_eq!(format_day("Hoje", &[]), "Hoje: nenhuma tarefa.");
+    }
+
+    #[test]
+    fn tarefas_sem_subtarefas() {
+        let a = serde_json::json!({ "text": "pão", "status": "done" });
+        let b = serde_json::json!({ "text": "leite", "status": "todo" });
+        assert_eq!(
+            format_day("Hoje", &[&a, &b]),
+            "Hoje (2)
+☑ pão
+☐ leite"
+        );
+    }
+
+    #[test]
+    fn tarefa_com_subtarefas_mostra_progresso() {
+        let t = serde_json::json!({
+            "text": "mudança",
+            "status": "doing",
+            "subtasks": [{ "done": true }, { "done": false }, { "done": false }]
+        });
+        let empty = serde_json::json!({ "text": "x", "status": "todo", "subtasks": [] });
+        assert_eq!(
+            format_day("Amanhã", &[&t, &empty]),
+            "Amanhã (2)
+☐ mudança (1/3)
+☐ x"
+        );
     }
 
     #[test]

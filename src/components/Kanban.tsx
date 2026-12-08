@@ -1,3 +1,4 @@
+import { SubCount } from "./SubCount";
 import {
   DndContext,
   PointerSensor,
@@ -67,6 +68,7 @@ function Card({ task }: { task: Task }) {
       {...attributes}
     >
       <span className="task-text">{task.text}</span>
+      <SubCount task={task} />
     </li>
   );
 }
