@@ -167,7 +167,7 @@ describe("subtarefas: edição", () => {
   });
 
   it("remover a última apaga o campo", () => {
-    const [t] = removeSubtask([withSubs({}, [false])], "x", "s1");
+    const [t] = removeSubtask([withSubs({}, [false])], "x", "s1", TODAY);
     expect(t).not.toHaveProperty("subtasks");
   });
 
@@ -233,8 +233,28 @@ describe("subtarefas: regras de status", () => {
     let tasks = addSubtask([withSubs({ date: TOMORROW }, [false])], "x", "b", "s2");
     tasks = editSubtask(tasks, "x", "s2", "c");
     tasks = reorderSubtasks(tasks, "x", ["s2", "s1"]);
-    tasks = removeSubtask(tasks, "x", "s1");
+    tasks = removeSubtask(tasks, "x", "s1", TODAY);
     expect(tasks[0].subtasks).toEqual([{ id: "s2", text: "c", done: false, order: 0 }]);
+  });
+
+  it("apagar a única aberta conclui a mãe", () => {
+    const [t] = removeSubtask([withSubs({ status: "doing" }, [true, true, false])], "x", "s3", TODAY, NOW);
+    expect(t).toMatchObject({ status: "done", completedAt: NOW });
+  });
+
+  it("apagar uma aberta com outras abertas não conclui a mãe", () => {
+    const [t] = removeSubtask([withSubs({}, [true, false, false])], "x", "s3", TODAY, NOW);
+    expect(t.status).toBe("todo");
+  });
+
+  it("apagar a última subtarefa não conclui a mãe", () => {
+    const [t] = removeSubtask([withSubs({}, [false])], "x", "s1", TODAY, NOW);
+    expect(t.status).toBe("todo");
+  });
+
+  it("em tarefa de amanhã apagar a aberta não conclui a mãe", () => {
+    const [t] = removeSubtask([withSubs({ date: TOMORROW }, [true, false])], "x", "s2", TODAY, NOW);
+    expect(t.status).toBe("todo");
   });
 
   it("8. trazer para hoje leva as subtarefas e o progresso", () => {

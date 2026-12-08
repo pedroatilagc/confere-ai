@@ -103,8 +103,16 @@ export function toggleSubtask(tasks: Task[], taskId: string, subId: string, toda
   });
 }
 
-export const removeSubtask = (tasks: Task[], taskId: string, subId: string): Task[] =>
-  updateTask(tasks, taskId, (t) => (t.subtasks ? withSubtasks(t, t.subtasks.filter((s) => s.id !== subId)) : t));
+export function removeSubtask(tasks: Task[], taskId: string, subId: string, today: string, now = nowIso()): Task[] {
+  return updateTask(tasks, taskId, (t) => {
+    if (!t.subtasks) return t;
+    const list = t.subtasks.filter((s) => s.id !== subId);
+    const next = withSubtasks(t, list);
+    const allDone = list.length > 0 && list.every((s) => s.done);
+    if (allDone && t.status !== "done" && t.date <= today) return { ...next, status: "done", completedAt: now };
+    return next;
+  });
+}
 
 export const reorderSubtasks = (tasks: Task[], taskId: string, ids: string[]): Task[] =>
   updateTask(tasks, taskId, (t) =>

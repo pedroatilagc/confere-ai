@@ -8,7 +8,8 @@ import { ChalkCheckbox, Strike } from "./Chalk";
 import { NoteIcon, TelegramIcon } from "./Icons";
 import { TaskMenu } from "./TaskMenu";
 import { ConfirmPopover } from "./ConfirmPopover";
-import { MAX_TASK_TEXT } from "../lib/tasks";
+import { MAX_TASK_TEXT, subtaskProgress } from "../lib/tasks";
+import { Subtasks } from "./Subtasks";
 
 interface Props {
   task: Task;
@@ -25,11 +26,26 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task.text);
   const [confirming, setConfirming] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [focusAdd, setFocusAdd] = useState(0);
   const liRef = useRef<HTMLLIElement | null>(null);
   const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({
     id: task.id,
     disabled: !sortable || editing || confirming,
   });
+
+  const progress = subtaskProgress(task);
+  const subCount = task.subtasks?.length ?? 0;
+  const openAdd = () => {
+    setOpen(true);
+    setFocusAdd((n) => n + 1);
+  };
+  const collapse = () => {
+    setOpen(false);
+    setFocusAdd(0);
+    liRef.current?.focus();
+  };
+  const exitDown = () => focusEl(liRef.current?.nextElementSibling ?? null);
 
   const done = completable && task.status === "done";
   const doing = completable && task.status === "doing";
@@ -53,7 +69,7 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
     if (li) focusEl(li.nextElementSibling ?? li.previousElementSibling);
     remove(task.id);
   };
-  const requestDelete = () => (task.note ? setConfirming(true) : doRemove());
+  const requestDelete = () => (task.note || subCount ? setConfirming(true) : doRemove());
 
   const onKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
     if (e.target !== e.currentTarget) return;
@@ -71,18 +87,28 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
         e.preventDefault();
         setEditing(true);
         break;
-      case "ArrowDown":
+      case "Tab":
+        if (e.shiftKey) break;
         e.preventDefault();
-        focusEl(li.nextElementSibling);
+        openAdd();
         break;
-      case "ArrowUp":
+      case "ArrowDown": {
         e.preventDefault();
-        focusEl(li.previousElementSibling);
+        const first = open ? li.querySelector(".subtask, .sub-add input") : null;
+        focusEl(first ?? li.nextElementSibling);
         break;
+      }
+      case "ArrowUp": {
+        e.preventDefault();
+        const prev = li.previousElementSibling;
+        const inner = prev?.querySelectorAll(".subtasks > .subtask");
+        focusEl(inner?.length ? inner[inner.length - 1] : prev);
+        break;
+      }
     }
   };
 
-  const cls = ["task", done && "done", doing && "doing", isDragging && "dragging", confirming && "raised"]
+  const cls = ["task", open && "open", done && "done", doing && "doing", isDragging && "dragging", confirming && "raised"]
     .filter(Boolean)
     .join(" ");
 
@@ -135,13 +161,38 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
           <NoteIcon />
         </button>
       )}
+      {progress && !editing && (
+        <button
+          className="sub-count"
+          tabIndex={-1}
+          aria-expanded={open}
+          aria-controls={`subs-${task.id}`}
+          aria-label={`${progress.done} de ${progress.total} passos concluídos`}
+          onClick={() => {
+            setFocusAdd(0);
+            setOpen((o) => !o);
+          }}
+        >
+          {open ? "▾" : "▸"} {progress.done}/{progress.total}
+        </button>
+      )}
       <div className="task-actions">
         {extra}
-        <TaskMenu hasNote={!!task.note} onNotes={() => openNote(task)} onDelete={requestDelete} />
+        <TaskMenu hasNote={!!task.note} onNotes={() => openNote(task)} onAddSubtask={openAdd} onDelete={requestDelete} />
       </div>
+      {open && (
+        <Subtasks
+          task={task}
+          completable={completable}
+          focusAdd={focusAdd}
+          onClose={collapse}
+          onExitDown={exitDown}
+          onExitUp={() => liRef.current?.focus()}
+        />
+      )}
       {confirming && (
         <ConfirmPopover
-          message="Apagar esta tarefa? A nota dela também será apagada."
+          message={deleteMessage(!!task.note, subCount)}
           confirmLabel="Apagar tudo"
           onConfirm={() => {
             setConfirming(false);
@@ -155,4 +206,11 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
       )}
     </li>
   );
+}
+
+function deleteMessage(note: boolean, subs: number): string {
+  const what = subs === 1 ? "a subtarefa" : `as ${subs} subtarefas`;
+  if (note && subs) return `Apagar esta tarefa? A nota e ${what} também serão apagadas.`;
+  if (note) return "Apagar esta tarefa? A nota dela também será apagada.";
+  return `Apagar esta tarefa? ${subs === 1 ? "A subtarefa também será apagada." : `As ${subs} subtarefas também serão apagadas.`}`;
 }
