@@ -3,13 +3,20 @@ import { listen } from "@tauri-apps/api/event";
 import {
   DEFAULT_CONFIG,
   clearBotToken,
+  clearOpenrouterKey,
   hasBotToken,
+  hasOpenrouterKey,
+  listToolModels,
   loadConfig,
   saveConfig,
   setBotToken,
+  setOpenrouterKey,
+  testLlm,
   unlinkChat,
   type AgentConfig,
+  type AiProvider,
   type EditableConfig,
+  type ModelInfo,
 } from "../lib/config";
 
 const SAVE_DELAY = 500;
@@ -49,6 +56,13 @@ export function Settings({ onClose }: { onClose(): void }) {
       pending.current = null;
       saveConfig(toSave).catch(console.error);
     }, SAVE_DELAY);
+  };
+
+  const flush = async () => {
+    window.clearTimeout(timer.current);
+    const toSave = pending.current;
+    pending.current = null;
+    if (toSave) await saveConfig(toSave);
   };
 
   const unlink = () => {
@@ -109,9 +123,54 @@ export function Settings({ onClose }: { onClose(): void }) {
             </div>
           </section>
 
+          <section className="settings-group">
+            <div className="switch-row">
+              <div>
+                <h2>IA</h2>
+                <p className="hint">Usar IA para interpretar mensagens do Telegram. Se ela falhar, o bot usa o modo simples.</p>
+              </div>
+              <button
+                role="switch"
+                aria-checked={config.aiEnabled}
+                aria-label="Usar IA para interpretar mensagens"
+                className="switch"
+                onClick={() => update({ aiEnabled: !config.aiEnabled })}
+              >
+                <span />
+              </button>
+            </div>
+            <Field label="Provedor" hint={PROVIDER_HINT[config.aiProvider]}>
+              <select
+                className="input"
+                value={config.aiProvider}
+                onChange={(e) => update({ aiProvider: e.target.value as AiProvider, aiModel: "" })}
+              >
+                <option value="openrouter">OpenRouter</option>
+                <option value="ollama">Ollama (local)</option>
+              </select>
+            </Field>
+            {config.aiProvider === "openrouter" && (
+              <SecretField
+                label="Chave da API"
+                savedHint="Guardada no Gerenciador de Credenciais do Windows."
+                emptyHint="Crie uma chave em openrouter.ai/keys e cole aqui."
+                placeholder="sk-or-…"
+                has={hasOpenrouterKey}
+                set={setOpenrouterKey}
+                clear={clearOpenrouterKey}
+              />
+            )}
+            <ModelField
+              provider={config.aiProvider}
+              value={config.aiModel}
+              onChange={(aiModel) => update({ aiModel })}
+            />
+            <TestConnection beforeTest={flush} />
+          </section>
+
           <p className="settings-note">
-            Salvo automaticamente em <code>config.json</code>, separado das tarefas. O token do bot fica no
-            Gerenciador de Credenciais do Windows, nunca em arquivo.
+            Salvo automaticamente em <code>config.json</code>, separado das tarefas. O token do bot e a chave da
+            IA ficam no Gerenciador de Credenciais do Windows, nunca em arquivo.
           </p>
         </>
       )}
@@ -119,17 +178,119 @@ export function Settings({ onClose }: { onClose(): void }) {
   );
 }
 
+const PROVIDER_HINT: Record<AiProvider, string> = {
+  openrouter: "Acesso a vários modelos com uma chave. O texto das mensagens vai para o provedor.",
+  ollama: "Roda no seu computador. Nada sai da máquina; o Ollama precisa estar aberto.",
+};
+
+const TEST_MESSAGE = "comprar pão e amanhã ligar pro banco";
+
+function ModelField({ provider, value, onChange }: { provider: AiProvider; value: string; onChange(v: string): void }) {
+  const [models, setModels] = useState<ModelInfo[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (provider !== "openrouter") return;
+    setModels(null);
+    setError("");
+    listToolModels()
+      .then(setModels)
+      .catch((e) => setError(String(e)));
+  }, [provider]);
+
+  if (provider === "ollama") {
+    return (
+      <Field label="Modelo" hint="Nome do modelo baixado no Ollama, com suporte a tools.">
+        <input className="input" value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="qwen3:8b" />
+      </Field>
+    );
+  }
+  return (
+    <Field
+      label="Modelo"
+      hint={error ? `Não consegui listar os modelos: ${error}` : "Só aparecem modelos que suportam tools."}
+    >
+      <select className="input" value={value} onChange={(e) => onChange(e.target.value)} disabled={!models}>
+        <option value="">{models ? "Escolha um modelo" : "Carregando…"}</option>
+        {value && models && !models.some((m) => m.id === value) && <option value={value}>{value}</option>}
+        {models?.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.name}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+function TestConnection({ beforeTest }: { beforeTest(): Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+
+  const run = async () => {
+    setBusy(true);
+    setResult("");
+    try {
+      await beforeTest();
+      const r = await testLlm(TEST_MESSAGE);
+      const calls = r.toolCalls.map((c) => `${c.name} ${c.arguments}`);
+      setResult(calls.length ? calls.join("\n") : `sem tools: ${r.text || "(resposta vazia)"}`);
+    } catch (e) {
+      setResult(`Falhou: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="field">
+      <span className="field-label">Testar conexão</span>
+      <div className="secret-row">
+        <span className="hint">Envia “{TEST_MESSAGE}” e mostra o que o modelo faria, sem aplicar nada.</span>
+        <button type="button" className="secret-toggle" onClick={run} disabled={busy}>
+          {busy ? "Testando…" : "Testar"}
+        </button>
+      </div>
+      {result && <pre className="test-result">{result}</pre>}
+    </div>
+  );
+}
+
 function BotTokenField() {
+  return (
+    <SecretField
+      label="Token do bot"
+      savedHint="Guardado no Gerenciador de Credenciais do Windows."
+      emptyHint="Crie o seu bot no @BotFather e cole o token aqui."
+      placeholder="123456:ABC…"
+      has={hasBotToken}
+      set={setBotToken}
+      clear={clearBotToken}
+    />
+  );
+}
+
+interface SecretFieldProps {
+  label: string;
+  savedHint: string;
+  emptyHint: string;
+  placeholder: string;
+  has(): Promise<boolean>;
+  set(value: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+function SecretField({ label, savedHint, emptyHint, placeholder, has, set, clear }: SecretFieldProps) {
   const [saved, setSaved] = useState<boolean | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    hasBotToken().then(setSaved).catch(() => setSaved(false));
-  }, []);
+    has().then(setSaved).catch(() => setSaved(false));
+  }, [has]);
 
   const save = () => {
-    setBotToken(draft)
+    set(draft)
       .then(() => {
         setDraft("");
         setError("");
@@ -138,15 +299,12 @@ function BotTokenField() {
       .catch((e) => setError(String(e)));
   };
   const remove = () => {
-    clearBotToken().then(() => setSaved(false)).catch((e) => setError(String(e)));
+    clear().then(() => setSaved(false)).catch((e) => setError(String(e)));
   };
 
   if (saved === null) return null;
   return (
-    <Field
-      label="Token do bot"
-      hint={error || (saved ? "Guardado no Gerenciador de Credenciais do Windows." : "Crie o seu bot no @BotFather e cole o token aqui.")}
-    >
+    <Field label={label} hint={error || (saved ? savedHint : emptyHint)}>
       {saved ? (
         <div className="secret">
           <input className="input" value="Configurado ✓" readOnly tabIndex={-1} />
@@ -156,7 +314,7 @@ function BotTokenField() {
         </div>
       ) : (
         <div className="secret-row">
-          <SecretInput value={draft} onChange={setDraft} placeholder="123456:ABC…" />
+          <SecretInput value={draft} onChange={setDraft} placeholder={placeholder} />
           <button type="button" className="secret-toggle" onClick={save} disabled={!draft.trim()}>
             Salvar
           </button>

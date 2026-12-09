@@ -19,6 +19,22 @@ pub const TOOL_NAMES: [&str; 6] = [
     "list_tasks",
 ];
 
+pub fn system_prompt(today: chrono::NaiveDate) -> String {
+    use chrono::{Datelike, Weekday};
+    let weekday = match today.weekday() {
+        Weekday::Mon => "segunda-feira",
+        Weekday::Tue => "terça-feira",
+        Weekday::Wed => "quarta-feira",
+        Weekday::Thu => "quinta-feira",
+        Weekday::Fri => "sexta-feira",
+        Weekday::Sat => "sábado",
+        Weekday::Sun => "domingo",
+    };
+    SYSTEM_PROMPT
+        .replace("{{today}}", &today.format("%Y-%m-%d").to_string())
+        .replace("{{weekday}}", weekday)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +77,14 @@ mod tests {
         };
         assert_eq!(max("add_task"), Some(Value::from(280)));
         assert_eq!(max("add_subtask"), Some(Value::from(140)));
+    }
+
+    #[test]
+    fn prompt_recebe_data_e_dia_da_semana() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+        let prompt = system_prompt(day);
+        assert!(prompt.contains("Hoje é terça-feira, 2026-12-08."));
+        assert!(!prompt.contains("{{"));
     }
 
     #[test]

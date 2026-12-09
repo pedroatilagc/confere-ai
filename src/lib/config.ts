@@ -1,14 +1,22 @@
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 
+export type AiProvider = "openrouter" | "ollama";
+
 export interface AgentConfig {
   chatId: string | null;
   agentEnabled: boolean;
+  aiEnabled: boolean;
+  aiProvider: AiProvider;
+  aiModel: string;
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
   chatId: null,
   agentEnabled: false,
+  aiEnabled: false,
+  aiProvider: "openrouter",
+  aiModel: "",
 };
 
 export type EditableConfig = Omit<AgentConfig, "chatId">;
@@ -46,3 +54,22 @@ export async function unlinkChat(): Promise<void> {
 export const hasBotToken = () => invoke<boolean>("has_bot_token");
 export const setBotToken = (token: string) => invoke<void>("set_bot_token", { token });
 export const clearBotToken = () => invoke<void>("clear_bot_token");
+
+export const hasOpenrouterKey = () => invoke<boolean>("has_openrouter_key");
+export const setOpenrouterKey = (key: string) => invoke<void>("set_openrouter_key", { key });
+export const clearOpenrouterKey = () => invoke<void>("clear_openrouter_key");
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+}
+
+export interface LlmTestResult {
+  provider: string;
+  model: string;
+  toolCalls: { name: string; arguments: string }[];
+  text: string;
+}
+
+export const listToolModels = () => invoke<ModelInfo[]>("llm_models");
+export const testLlm = (message: string) => invoke<LlmTestResult>("llm_test", { message });
