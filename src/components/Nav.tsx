@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { View } from "../types";
 import { addDays } from "../lib/dates";
 import { useTasks } from "../state/TaskContext";
+import { GearIcon } from "./Icons";
 
 export const VIEWS: { id: View; label: string }[] = [
   { id: "today", label: "Hoje" },
@@ -10,7 +11,13 @@ export const VIEWS: { id: View; label: string }[] = [
   { id: "history", label: "Histórico" },
 ];
 
-export function Nav({ view, onView }: { view: View; onView(v: View): void }) {
+interface Props {
+  view: View;
+  onView(v: View): void;
+  onSettings(): void;
+}
+
+export function Nav({ view, onView, onSettings }: Props) {
   const { tasks, today, tomorrow } = useTasks();
   const refs = useRef<Partial<Record<View, HTMLButtonElement | null>>>({});
   const [pill, setPill] = useState({ left: 0, width: 0 });
@@ -49,6 +56,18 @@ export function Nav({ view, onView }: { view: View; onView(v: View): void }) {
             {!!counts[v.id] && <span className="nav-count">{counts[v.id]}</span>}
           </button>
         ))}
+        <span className="nav-divider" aria-hidden />
+        <button
+          ref={(el) => {
+            refs.current.settings = el;
+          }}
+          className={`nav-icon${view === "settings" ? " active" : ""}`}
+          onClick={onSettings}
+          aria-label="Configurações"
+          title="Configurações (Ctrl + ,)"
+        >
+          <GearIcon />
+        </button>
       </div>
     </nav>
   );
