@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.0](https://github.com/pedroatilagc/confere-ai/compare/v1.2.0...v1.3.0) (2026-12-10)
+
+
+### Features
+
+* agent contract with system prompt, tool schemas, complete and move commands ([ae20a06](https://github.com/pedroatilagc/confere-ai/commit/ae20a06202004290fa2051779bc58edd1d8040a2))
+* llm agent loop with tool calling, fallback and local log ([b9dd37c](https://github.com/pedroatilagc/confere-ai/commit/b9dd37cd2a5e4d6ab6d8d6898ee462efedb07636))
+* llm client for openrouter and ollama with ai settings ([d461986](https://github.com/pedroatilagc/confere-ai/commit/d461986dee2a1577e822e43383aa3fcaec89ce50))
+* move settings button into the main nav ([ec37852](https://github.com/pedroatilagc/confere-ai/commit/ec37852e53da8ca19ded84bc4e7190caa18aa78d))
+* python eval harness for the llm agent ([3dbe2e1](https://github.com/pedroatilagc/confere-ai/commit/3dbe2e16f3cf559c6e173f2c12d054efba699f41))
+
 ## [1.2.0](https://github.com/pedroatilagc/confere-ai/compare/v1.1.1...v1.2.0) (2026-12-08)
 
 
