@@ -39,7 +39,9 @@ export type AgentCommand =
       status?: "todo" | "doing";
     }
   | { type: "add_subtask"; taskId: string; text: string }
-  | { type: "complete_subtask"; taskId: string; subtaskId: string };
+  | { type: "complete_subtask"; taskId: string; subtaskId: string }
+  | { type: "complete_task"; taskId: string }
+  | { type: "move_task"; taskId: string; date: string };
 
 export type View = "today" | "tomorrow" | "pending" | "history" | "settings";
 export type Mode = "list" | "kanban" | "notes";

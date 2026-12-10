@@ -315,3 +315,45 @@ describe("applyCommands com subtarefas", () => {
     expect(r.rejected).toEqual([{ cmd, reason }]);
   });
 });
+
+describe("applyCommands: complete_task e move_task", () => {
+  it("conclui uma tarefa de hoje e os passos dela", () => {
+    const sub = { id: "s1", text: "p", done: false, order: 1 };
+    const r = applyCommands([task({ subtasks: [sub] })], [{ type: "complete_task", taskId: "x" }], TODAY);
+    expect(r.applied).toHaveLength(1);
+    expect(r.tasks[0].status).toBe("done");
+    expect(r.tasks[0].subtasks?.[0].done).toBe(true);
+  });
+
+  it.each([
+    ["tarefa não encontrada", [task({})], { type: "complete_task", taskId: "nada" }],
+    ["tarefa de amanhã não pode ser concluída", [task({ date: TOMORROW })], { type: "complete_task", taskId: "x" }],
+    ["tarefa já concluída", [task({ status: "done" })], { type: "complete_task", taskId: "x" }],
+  ])("recusa complete_task: %s", (reason, tasks, cmd) => {
+    const r = applyCommands(tasks, [cmd], TODAY);
+    expect(r.tasks).toEqual(tasks);
+    expect(r.rejected).toEqual([{ cmd, reason }]);
+  });
+
+  it("move de hoje para amanhã no fim da lista e volta de fazendo para a fazer", () => {
+    const tasks = [task({ status: "doing" }), task({ id: "y", date: TOMORROW, order: 4 })];
+    const r = applyCommands(tasks, [{ type: "move_task", taskId: "x", date: TOMORROW }], TODAY);
+    expect(r.tasks[0]).toMatchObject({ date: TOMORROW, order: 5, status: "todo" });
+  });
+
+  it("move de amanhã para hoje", () => {
+    const r = applyCommands([task({ date: TOMORROW })], [{ type: "move_task", taskId: "x", date: TODAY }], TODAY);
+    expect(r.tasks[0].date).toBe(TODAY);
+  });
+
+  it.each([
+    ["tarefa não encontrada", [task({})], { type: "move_task", taskId: "nada", date: TOMORROW }],
+    ["data precisa ser hoje ou amanhã", [task({})], { type: "move_task", taskId: "x", date: "2026-12-25" }],
+    ["tarefa já está nesse dia", [task({})], { type: "move_task", taskId: "x", date: TODAY }],
+    ["tarefa concluída não pode ir para amanhã", [task({ status: "done" })], { type: "move_task", taskId: "x", date: TOMORROW }],
+  ])("recusa move_task: %s", (reason, tasks, cmd) => {
+    const r = applyCommands(tasks, [cmd], TODAY);
+    expect(r.tasks).toEqual(tasks);
+    expect(r.rejected).toEqual([{ cmd, reason }]);
+  });
+});

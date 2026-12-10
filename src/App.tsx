@@ -9,7 +9,6 @@ import { NoteOpenerContext } from "./state/noteOpener";
 import { useAgentInbox } from "./state/useAgentInbox";
 import { useUpdate } from "./state/useUpdate";
 import { Settings } from "./views/Settings";
-import { GearIcon } from "./components/Icons";
 
 const MODE_CYCLE: Mode[] = ["list", "kanban", "notes"];
 
@@ -93,7 +92,7 @@ export default function App() {
   return (
     <NoteOpenerContext.Provider value={openNote}>
       <div className="app">
-        <Nav view={view} onView={setView} />
+        <Nav view={view} onView={setView} onSettings={openSettings} />
         <main className={pageClass} key={view + mode}>
           {view === "today" && <Today mode={mode} onMode={changeMode} focusId={focusId} />}
           {view === "tomorrow" && <Tomorrow />}
@@ -115,14 +114,9 @@ export default function App() {
             )}
           </div>
         )}
-        <div className="corner-btns">
-          <button className="corner-btn" onClick={openSettings} aria-label="Configurações" title="Configurações (Ctrl + ,)">
-            <GearIcon />
-          </button>
-          <button className="corner-btn" onClick={() => setHelp(true)} aria-label="Atalhos de teclado" title="Atalhos (?)">
-            ?
-          </button>
-        </div>
+        <button className="corner-btn" onClick={() => setHelp(true)} aria-label="Atalhos de teclado" title="Atalhos (?)">
+          ?
+        </button>
         {help && <ShortcutsHelp onClose={() => setHelp(false)} />}
         {overlayTask && <NoteOverlay task={overlayTask} onClose={() => setOverlayId(undefined)} />}
       </div>

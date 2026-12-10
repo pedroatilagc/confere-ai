@@ -54,6 +54,13 @@ export const removeTask = (tasks: Task[], id: string): Task[] => tasks.filter((t
 export const moveToToday = (tasks: Task[], id: string, today: string): Task[] =>
   tasks.map((t) => (t.id === id ? { ...t, date: today, order: nextOrder(tasks, today) } : t));
 
+export const moveTo = (tasks: Task[], id: string, date: string, today: string): Task[] =>
+  tasks.map((t) => {
+    if (t.id !== id) return t;
+    const moved = { ...t, date, order: nextOrder(tasks, date) };
+    return date > today && moved.status === "doing" ? { ...moved, status: "todo" } : moved;
+  });
+
 export const reorder = (tasks: Task[], ids: string[]): Task[] =>
   tasks.map((t) => (ids.includes(t.id) ? { ...t, order: ids.indexOf(t.id) } : t));
 
@@ -161,8 +168,12 @@ export function applyCommands(tasks: Task[], cmds: unknown, today: string, sourc
       next = addTask(next, { text: cmd.text.trim(), date: cmd.date, status: cmd.status ?? "todo", source });
     } else if (cmd.type === "add_subtask") {
       next = addSubtask(next, cmd.taskId, cmd.text.trim());
-    } else {
+    } else if (cmd.type === "complete_subtask") {
       next = toggleSubtask(next, cmd.taskId, cmd.subtaskId, today);
+    } else if (cmd.type === "complete_task") {
+      next = setStatus(next, cmd.taskId, "done", today);
+    } else {
+      next = moveTo(next, cmd.taskId, cmd.date, today);
     }
     applied.push(cmd);
   }
@@ -175,6 +186,8 @@ function validate(raw: unknown, tasks: Task[], today: string, tomorrow: string):
   const c = raw as Record<string, unknown>;
   if (c.type === "add_subtask") return validateAddSubtask(c, tasks);
   if (c.type === "complete_subtask") return validateCompleteSubtask(c, tasks, today);
+  if (c.type === "complete_task") return validateCompleteTask(c, tasks, today);
+  if (c.type === "move_task") return validateMoveTask(c, tasks, today, tomorrow);
   if (c.type !== "add_task") return `tipo desconhecido: ${String(c.type)}`;
   if (typeof c.text !== "string" || !c.text.trim()) return "texto vazio";
   if (c.text.trim().length > MAX_TASK_TEXT) return `texto passa de ${MAX_TASK_TEXT} caracteres`;
@@ -200,5 +213,22 @@ function validateCompleteSubtask(c: Record<string, unknown>, tasks: Task[], toda
   if (!sub) return "subtarefa não encontrada";
   if (task.date > today) return "tarefa de amanhã não pode ser concluída";
   if (sub.done) return "subtarefa já concluída";
+  return null;
+}
+
+function validateCompleteTask(c: Record<string, unknown>, tasks: Task[], today: string): string | null {
+  const task = tasks.find((t) => t.id === c.taskId);
+  if (!task) return "tarefa não encontrada";
+  if (task.date > today) return "tarefa de amanhã não pode ser concluída";
+  if (task.status === "done") return "tarefa já concluída";
+  return null;
+}
+
+function validateMoveTask(c: Record<string, unknown>, tasks: Task[], today: string, tomorrow: string): string | null {
+  const task = tasks.find((t) => t.id === c.taskId);
+  if (!task) return "tarefa não encontrada";
+  if (c.date !== today && c.date !== tomorrow) return "data precisa ser hoje ou amanhã";
+  if (task.date === c.date) return "tarefa já está nesse dia";
+  if (c.date === tomorrow && task.status === "done") return "tarefa concluída não pode ir para amanhã";
   return null;
 }

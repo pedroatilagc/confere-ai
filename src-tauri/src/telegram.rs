@@ -152,9 +152,13 @@ async fn handle_message<R: Runtime>(
         return;
     }
 
-    let reply = match dispatch(app, cmds).await {
-        Some(result) => format_reply(&result),
-        None => "Não consegui falar com o app. A janela está aberta?".into(),
+    let reply = if ai_enabled(app) {
+        crate::agent_loop::reply(app, &text).await
+    } else {
+        match dispatch(app, cmds).await {
+            Some(result) => format_reply(&result),
+            None => "Não consegui falar com o app. A janela está aberta?".into(),
+        }
     };
     send(http, token, &chat, &reply).await;
 }
@@ -220,7 +224,7 @@ fn format_day(title: &str, tasks: &[&Value]) -> String {
     )
 }
 
-fn to_commands(text: &str) -> Vec<Value> {
+pub(crate) fn to_commands(text: &str) -> Vec<Value> {
     to_commands_on(text, chrono::Local::now().date_naive())
 }
 
@@ -244,7 +248,7 @@ fn to_commands_on(text: &str, today: chrono::NaiveDate) -> Vec<Value> {
 
 // As regras ficam no TypeScript (applyCommands). O Rust emite o evento e espera o resultado
 // do React num canal oneshot para poder responder no Telegram.
-async fn dispatch<R: Runtime>(app: &AppHandle<R>, cmds: Vec<Value>) -> Option<Value> {
+pub(crate) async fn dispatch<R: Runtime>(app: &AppHandle<R>, cmds: Vec<Value>) -> Option<Value> {
     let pending = app.state::<Pending>();
     let id = pending.next.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = oneshot::channel();
@@ -262,13 +266,25 @@ async fn dispatch<R: Runtime>(app: &AppHandle<R>, cmds: Vec<Value>) -> Option<Va
     result
 }
 
-fn format_reply(result: &Value) -> String {
+pub(crate) fn format_reply(result: &Value) -> String {
     let empty = vec![];
     let applied = result["applied"].as_array().unwrap_or(&empty);
     let rejected = result["rejected"].as_array().unwrap_or(&empty);
     let mut lines: Vec<String> = applied
         .iter()
-        .map(|c| format!("✓ {}{}", c["text"].as_str().unwrap_or(""), when(c)))
+        .map(|c| match c["type"].as_str() {
+            Some("complete_task") => "✓ tarefa concluída".to_string(),
+            Some("complete_subtask") => "✓ passo concluído".to_string(),
+            Some("move_task") => format!(
+                "✓ tarefa movida para {}",
+                if when(c).is_empty() {
+                    "hoje"
+                } else {
+                    "amanhã"
+                }
+            ),
+            _ => format!("✓ {}{}", c["text"].as_str().unwrap_or(""), when(c)),
+        })
         .collect();
     lines.extend(rejected.iter().map(|r| {
         let text: String = r["cmd"]["text"]
@@ -340,7 +356,7 @@ async fn send(http: &reqwest::Client, token: &str, chat: &str, text: &str) {
     }
 }
 
-fn config_value<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<Value> {
+pub(crate) fn config_value<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<Value> {
     let store = app.store(CONFIG_FILE).ok()?;
     store
         .get("agent")?
@@ -360,6 +376,12 @@ fn set_config_value<R: Runtime>(app: &AppHandle<R>, key: &str, value: Value) {
     agent[key] = value;
     store.set("agent", agent);
     let _ = store.save();
+}
+
+fn ai_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
+    config_value(app, "aiEnabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
 }
 
 fn agent_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
@@ -497,6 +519,26 @@ c",
 ✗ {} — texto passa de 280 caracteres",
                 "x".repeat(40)
             )
+        );
+    }
+
+    #[test]
+    fn format_reply_descreve_comandos_sem_texto() {
+        let today = chrono::Local::now().date_naive();
+        let tomorrow = (today + chrono::Days::new(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let result = json!({
+            "applied": [
+                { "type": "complete_task", "taskId": "a" },
+                { "type": "move_task", "taskId": "b", "date": tomorrow }
+            ],
+            "rejected": []
+        });
+        assert_eq!(
+            format_reply(&result),
+            "✓ tarefa concluída
+✓ tarefa movida para amanhã"
         );
     }
 

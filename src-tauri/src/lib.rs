@@ -1,4 +1,6 @@
-mod agent;
+pub mod agent;
+pub mod agent_loop;
+pub mod llm;
 mod secrets;
 mod telegram;
 
@@ -35,6 +37,11 @@ pub fn run() {
         secrets::set_bot_token,
         secrets::clear_bot_token,
         secrets::has_bot_token,
+        secrets::set_openrouter_key,
+        secrets::clear_openrouter_key,
+        secrets::has_openrouter_key,
+        llm::llm_models,
+        llm::llm_test,
     ]);
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -42,6 +49,11 @@ pub fn run() {
         secrets::set_bot_token,
         secrets::clear_bot_token,
         secrets::has_bot_token,
+        secrets::set_openrouter_key,
+        secrets::clear_openrouter_key,
+        secrets::has_openrouter_key,
+        llm::llm_models,
+        llm::llm_test,
     ]);
 
     builder

@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Evals
+evals/results/*.jsonl
+__pycache__
