@@ -620,7 +620,7 @@ mod tests {
         }));
         let model = MockModel::new(replies);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, "msg", day()));
+        let out = block_on(run(&model, &exec, "msg", chrono::Local::now().date_naive()));
 
         assert!(out.exhausted);
         assert!(!out.needs_fallback());
