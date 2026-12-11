@@ -25,6 +25,7 @@ const SAVE_DELAY = 500;
 
 export function Settings({ onClose }: { onClose(): void }) {
   const [config, setConfig] = useState<AgentConfig | null>(null);
+  const [hasKey, setHasKey] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<Partial<EditableConfig> | null>(null);
 
@@ -34,6 +35,10 @@ export function Settings({ onClose }: { onClose(): void }) {
     return () => {
       off.then((fn) => fn());
     };
+  }, []);
+
+  useEffect(() => {
+    hasOpenrouterKey().then(setHasKey).catch(console.error);
   }, []);
 
   useEffect(() => {
@@ -158,8 +163,8 @@ export function Settings({ onClose }: { onClose(): void }) {
                 emptyHint="Crie uma chave em openrouter.ai/keys e cole aqui."
                 placeholder="sk-or-…"
                 has={hasOpenrouterKey}
-                set={setOpenrouterKey}
-                clear={clearOpenrouterKey}
+                set={(key) => setOpenrouterKey(key).then(() => setHasKey(true))}
+                clear={() => clearOpenrouterKey().then(() => setHasKey(false))}
               />
             )}
             <ModelField
@@ -194,6 +199,23 @@ export function Settings({ onClose }: { onClose(): void }) {
                 onChange={(e) => e.target.value && update({ ritualTime: e.target.value })}
               />
             </Field>
+            <SwitchField
+              label="Resumo semanal"
+              hint="Aos domingos, junto do ritual, um balanço dos últimos 7 dias. Feito no próprio app, sem enviar nada para fora."
+              checked={config.weeklySummary}
+              onChange={(weeklySummary) => update({ weeklySummary })}
+            />
+            <SwitchField
+              label="Resumo semanal com IA"
+              hint={
+                aiReady(config, hasKey)
+                  ? "O texto das suas tarefas e notas da semana será enviado ao provedor de IA configurado. Com Ollama, nada sai do computador."
+                  : "Ligue o resumo semanal e configure a IA acima para usar esta opção."
+              }
+              checked={config.weeklySummaryAi && config.weeklySummary && aiReady(config, hasKey)}
+              disabled={!config.weeklySummary || !aiReady(config, hasKey)}
+              onChange={(weeklySummaryAi) => update({ weeklySummaryAi })}
+            />
             <SendRitualNow beforeSend={flush} />
             <p className="hint">O ritual só é enviado com o app aberto (mesmo minimizado).</p>
           </section>
@@ -204,6 +226,42 @@ export function Settings({ onClose }: { onClose(): void }) {
           </p>
         </>
       )}
+    </div>
+  );
+}
+
+const aiReady = (c: AgentConfig, hasKey: boolean) =>
+  c.aiEnabled && !!c.aiModel && (c.aiProvider === "ollama" || hasKey);
+
+function SwitchField({
+  label,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange(v: boolean): void;
+}) {
+  return (
+    <div className="field switch-row">
+      <div>
+        <span className="field-label">{label}</span>
+        <p className="hint">{hint}</p>
+      </div>
+      <button
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        className="switch"
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+      >
+        <span />
+      </button>
     </div>
   );
 }

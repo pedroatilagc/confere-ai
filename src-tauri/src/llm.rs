@@ -190,12 +190,7 @@ impl ChatModel for HttpModel {
             "{}/chat/completions",
             self.config.base_url.trim_end_matches('/')
         );
-        let body = json!({
-            "model": self.config.model,
-            "messages": messages,
-            "tools": tools,
-            "temperature": TEMPERATURE,
-        });
+        let body = request_body(&self.config.model, messages, tools);
         let mut attempt = 0;
         loop {
             let mut req = self.http.post(&url).json(&body);
@@ -226,6 +221,18 @@ impl ChatModel for HttpModel {
             }
         }
     }
+}
+
+fn request_body(model: &str, messages: &[ChatMessage], tools: &Value) -> Value {
+    let mut body = json!({
+        "model": model,
+        "messages": messages,
+        "temperature": TEMPERATURE,
+    });
+    if tools.as_array().is_some_and(|t| !t.is_empty()) {
+        body["tools"] = tools.clone();
+    }
+    body
 }
 
 fn from_reqwest(e: reqwest::Error) -> LlmError {
@@ -450,6 +457,16 @@ mod tests {
         ]});
         let ids: Vec<String> = tool_models(&value).into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["c/modelo", "b/modelo"]);
+    }
+
+    #[test]
+    fn corpo_sem_tools_omite_o_campo() {
+        let msgs = [ChatMessage::user("oi")];
+        assert!(request_body("m", &msgs, &json!([])).get("tools").is_none());
+        assert_eq!(
+            request_body("m", &msgs, &json!([{"a":1}]))["tools"],
+            json!([{"a":1}])
+        );
     }
 
     #[test]

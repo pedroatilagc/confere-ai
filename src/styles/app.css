@@ -682,6 +682,8 @@ select.input option { background: var(--surface-2); color: var(--ink); }
 
 .switch-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .switch-row h2 { margin-bottom: 4px; }
+.field.switch-row { flex-direction: row; }
+.switch:disabled { opacity: 0.4; cursor: not-allowed; }
 .switch {
   position: relative;
   flex: none;

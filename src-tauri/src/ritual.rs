@@ -2,14 +2,14 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, Weekday};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime};
 use tokio::sync::Notify;
 
 use crate::conversation::Conversations;
-use crate::llm::ChatMessage;
-use crate::{secrets, telegram};
+use crate::llm::{ChatMessage, ChatModel, HttpModel};
+use crate::{agent, llm, secrets, telegram};
 
 pub const DEFAULT_TIME: &str = "21:00";
 const MAX_WAKE: Duration = Duration::from_secs(15 * 60);
@@ -17,6 +17,9 @@ const PENDING_WINDOW_DAYS: u64 = 6;
 const HINT_WITH_BUTTONS: &str = "Use os botões ou mande \"amanhã: tarefa\" para planejar.";
 const HINT_PLAN: &str = "Mande \"amanhã: tarefa\" para planejar.";
 const CALLBACK_PREFIX: &str = "ritual";
+const WEEKDAY_SHORT: [&str; 7] = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+const NOTE_CHARS: usize = 300;
+const MAX_SUMMARY_CHARS: usize = 1000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingItem {
@@ -271,6 +274,159 @@ pub fn history_text(text: &str, s: &Summary) -> String {
     format!("{text}\n[referência: {}]", refs.join("; "))
 }
 
+fn week(today: NaiveDate) -> Vec<NaiveDate> {
+    (0..7).rev().map(|i| today - Days::new(i)).collect()
+}
+
+fn day_label(day: NaiveDate) -> String {
+    format!(
+        "{} {}",
+        WEEKDAY_SHORT[day.weekday().num_days_from_monday() as usize],
+        day.format("%d/%m")
+    )
+}
+
+fn postponed(task: &Value) -> u64 {
+    task["postponed"].as_u64().unwrap_or(0)
+}
+
+pub fn weekly_due(today: NaiveDate, settings: &RitualSettings, weekly_enabled: bool) -> bool {
+    settings.enabled && weekly_enabled && today.weekday() == Weekday::Sun
+}
+
+pub fn weekly_summary(tasks: &[Value], today: NaiveDate) -> String {
+    let days = week(today);
+    let mut lines = vec![format!(
+        "Resumo da semana ({} a {})",
+        days[0].format("%d/%m"),
+        today.format("%d/%m")
+    )];
+    let (mut done_all, mut total_all) = (0, 0);
+    for day in &days {
+        let list = on_day(tasks, &key(*day));
+        let done = list.iter().filter(|t| is_done(t)).count();
+        done_all += done;
+        total_all += list.len();
+        lines.push(if list.is_empty() {
+            format!("{}: sem tarefas", day_label(*day))
+        } else {
+            format!("{}: {done}/{}", day_label(*day), list.len())
+        });
+    }
+    lines.push(format!("Total: {done_all}/{total_all} feitas"));
+    let first = key(days[0]);
+    let mut delayed: Vec<&Value> = tasks
+        .iter()
+        .filter(|t| t["date"].as_str().unwrap_or("") >= first.as_str() && postponed(t) > 0)
+        .collect();
+    delayed.sort_by(|a, b| {
+        postponed(b)
+            .cmp(&postponed(a))
+            .then_with(|| a["text"].as_str().cmp(&b["text"].as_str()))
+    });
+    if !delayed.is_empty() {
+        let names: Vec<String> = delayed
+            .iter()
+            .take(3)
+            .map(|t| format!("{} ({}x)", t["text"].as_str().unwrap_or(""), postponed(t)))
+            .collect();
+        lines.push(format!("Mais adiadas: {}", names.join(", ")));
+    }
+    lines.join("\n")
+}
+
+pub fn weekly_material(tasks: &[Value], today: NaiveDate) -> String {
+    let mut out = vec![];
+    for day in week(today) {
+        let list = on_day(tasks, &key(day));
+        if list.is_empty() {
+            continue;
+        }
+        out.push(format!("{} ({})", key(day), day_label(day)));
+        for t in list {
+            let mut line = format!(
+                "- [{}] {}",
+                if is_done(t) { "feita" } else { "não feita" },
+                t["text"].as_str().unwrap_or("")
+            );
+            if let Some(subs) = t["subtasks"].as_array().filter(|s| !s.is_empty()) {
+                let names: Vec<String> = subs
+                    .iter()
+                    .map(|s| {
+                        let mark = if s["done"] == true { "✓" } else { "✗" };
+                        format!("{} {mark}", s["text"].as_str().unwrap_or(""))
+                    })
+                    .collect();
+                line.push_str(&format!(" | passos: {}", names.join(", ")));
+            }
+            if postponed(t) > 0 {
+                line.push_str(&format!(" | adiada {}x", postponed(t)));
+            }
+            if let Some(note) = t["note"]["text"].as_str().filter(|n| !n.trim().is_empty()) {
+                let note: String = note.split_whitespace().collect::<Vec<_>>().join(" ");
+                let note: String = note.chars().take(NOTE_CHARS).collect();
+                line.push_str(&format!(" | nota: {note}"));
+            }
+            out.push(line);
+        }
+    }
+    if out.is_empty() {
+        "Nenhuma tarefa nos últimos 7 dias.".into()
+    } else {
+        out.join("\n")
+    }
+}
+
+pub async fn weekly_message<M: ChatModel>(
+    model: Option<&M>,
+    tasks: &[Value],
+    today: NaiveDate,
+) -> String {
+    let fallback = weekly_summary(tasks, today);
+    let Some(model) = model else {
+        return fallback;
+    };
+    let messages = [
+        ChatMessage::system(agent::WEEKLY_SUMMARY_PROMPT),
+        ChatMessage::user(weekly_material(tasks, today)),
+    ];
+    match model.chat(&messages, &json!([])).await {
+        Ok(resp) => match resp.message.content.as_deref().map(str::trim) {
+            Some(text) if !text.is_empty() => {
+                let text: String = text.chars().take(MAX_SUMMARY_CHARS).collect();
+                format!("Resumo da semana\n{text}")
+            }
+            _ => fallback,
+        },
+        Err(_) => fallback,
+    }
+}
+
+fn flag<R: Runtime>(app: &AppHandle<R>, name: &str, default: bool) -> bool {
+    telegram::config_value(app, name)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(default)
+}
+
+async fn send_weekly<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    chat: &str,
+    today: NaiveDate,
+) {
+    if !weekly_due(today, &settings(app), flag(app, "weeklySummary", true)) {
+        return;
+    }
+    let tasks = telegram::all_tasks(app);
+    let use_ai = flag(app, "weeklySummaryAi", false) && telegram::ai_enabled(app);
+    let text = match llm::model_config(app) {
+        Ok(config) if use_ai => weekly_message(Some(&HttpModel::new(config)), &tasks, today).await,
+        _ => weekly_message::<HttpModel>(None, &tasks, today).await,
+    };
+    telegram::send(http, token, chat, &text).await;
+}
+
 #[derive(Default)]
 pub struct RitualState {
     wake: Notify,
@@ -319,6 +475,7 @@ pub async fn send_ritual<R: Runtime>(
         .is_some();
     if sent {
         remember(app, chat, history_text(&text, &summary));
+        send_weekly(app, http, token, chat, today).await;
     }
     sent
 }
@@ -649,6 +806,107 @@ mod tests {
         assert!(stored.ends_with("\n[referência: 1 → id b; 2 → id c]"));
         let empty = summarize(&[], day(10));
         assert_eq!(history_text("Dia livre", &empty), "Dia livre");
+    }
+
+    fn week_board() -> Vec<Value> {
+        let mut noted = task("n", "2026-12-12", "done", 1.0);
+        noted["note"] = json!({ "text": "ligar\n antes   das 10h" });
+        let mut delayed = task("ed", "2026-12-13", "todo", 1.0);
+        delayed["postponed"] = json!(3);
+        delayed["subtasks"] =
+            json!([{ "text": "ler cap 1", "done": true }, { "text": "exercícios", "done": false }]);
+        let mut other = task("mail", "2026-12-14", "todo", 1.0);
+        other["postponed"] = json!(1);
+        vec![
+            task("a", "2026-12-07", "done", 1.0),
+            task("b", "2026-12-07", "todo", 2.0),
+            noted,
+            delayed,
+            other,
+            task("antiga", "2026-12-06", "done", 1.0),
+        ]
+    }
+
+    #[test]
+    fn resumo_semanal_deterministico() {
+        assert_eq!(
+            weekly_summary(&week_board(), day(13)),
+            "Resumo da semana (07/12 a 13/12)\nseg 07/12: 1/2\nter 08/12: sem tarefas\nqua 09/12: sem tarefas\nqui 10/12: sem tarefas\nsex 11/12: sem tarefas\nsáb 12/12: 1/1\ndom 13/12: 0/1\nTotal: 2/4 feitas\nMais adiadas: tarefa ed (3x), tarefa mail (1x)"
+        );
+    }
+
+    #[test]
+    fn material_para_ia_tem_passos_notas_e_adiamentos() {
+        let m = weekly_material(&week_board(), day(13));
+        assert!(m.contains("- [feita] tarefa n | nota: ligar antes das 10h"));
+        assert!(
+            m.contains("- [não feita] tarefa ed | passos: ler cap 1 ✓, exercícios ✗ | adiada 3x")
+        );
+        assert!(!m.contains("antiga"));
+        assert_eq!(
+            weekly_material(&[], day(13)),
+            "Nenhuma tarefa nos últimos 7 dias."
+        );
+    }
+
+    #[test]
+    fn resumo_semanal_so_aos_domingos_com_ritual_e_toggle_ligados() {
+        let off = RitualSettings {
+            enabled: false,
+            ..on("21:00")
+        };
+        assert!(weekly_due(day(13), &on("21:00"), true));
+        assert!(!weekly_due(day(12), &on("21:00"), true));
+        assert!(!weekly_due(day(13), &on("21:00"), false));
+        assert!(!weekly_due(day(13), &off, true));
+    }
+
+    struct FakeModel(Result<&'static str, crate::llm::LlmError>);
+
+    impl ChatModel for FakeModel {
+        async fn chat(
+            &self,
+            messages: &[ChatMessage],
+            tools: &Value,
+        ) -> Result<crate::llm::ChatResponse, crate::llm::LlmError> {
+            assert_eq!(messages[0].role, "system");
+            assert_eq!(tools, &json!([]));
+            self.0.clone().map(|text| crate::llm::ChatResponse {
+                message: ChatMessage::assistant(text),
+                usage: None,
+            })
+        }
+    }
+
+    #[test]
+    fn resumo_com_ia_e_fallback_deterministico() {
+        let tasks = week_board();
+        let block = tauri::async_runtime::block_on;
+        assert_eq!(
+            block(weekly_message(
+                Some(&FakeModel(Ok("  Semana boa.  "))),
+                &tasks,
+                day(13)
+            )),
+            "Resumo da semana\nSemana boa."
+        );
+        let fallback = weekly_summary(&tasks, day(13));
+        assert_eq!(
+            block(weekly_message(
+                Some(&FakeModel(Err(crate::llm::LlmError::Timeout))),
+                &tasks,
+                day(13)
+            )),
+            fallback
+        );
+        assert_eq!(
+            block(weekly_message(Some(&FakeModel(Ok("   "))), &tasks, day(13))),
+            fallback
+        );
+        assert_eq!(
+            block(weekly_message::<FakeModel>(None, &tasks, day(13))),
+            fallback
+        );
     }
 
     #[test]

@@ -51,13 +51,16 @@ export const setStatus = (tasks: Task[], id: string, status: Status, today: stri
 
 export const removeTask = (tasks: Task[], id: string): Task[] => tasks.filter((t) => t.id !== id);
 
+const relocate = (t: Task, date: string, order: number): Task =>
+  date > t.date ? { ...t, date, order, postponed: (t.postponed ?? 0) + 1 } : { ...t, date, order };
+
 export const moveToToday = (tasks: Task[], id: string, today: string): Task[] =>
-  tasks.map((t) => (t.id === id ? { ...t, date: today, order: nextOrder(tasks, today) } : t));
+  tasks.map((t) => (t.id === id ? relocate(t, today, nextOrder(tasks, today)) : t));
 
 export const moveTo = (tasks: Task[], id: string, date: string, today: string): Task[] =>
   tasks.map((t) => {
     if (t.id !== id) return t;
-    const moved = { ...t, date, order: nextOrder(tasks, date) };
+    const moved = relocate(t, date, nextOrder(tasks, date));
     return date > today && moved.status === "doing" ? { ...moved, status: "todo" } : moved;
   });
 

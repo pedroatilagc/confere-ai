@@ -380,3 +380,18 @@ describe("applyCommands: levar pendências para amanhã em lote", () => {
     expect(new Set([byId.a.order, byId.b.order, byId.d.order]).size).toBe(3);
   });
 });
+
+describe("contagem de adiamentos", () => {
+  it("soma 1 quando a tarefa vai para uma data posterior", () => {
+    let tasks = [task({ date: "2026-11-26" })];
+    tasks = moveToToday(tasks, "x", TODAY);
+    expect(tasks[0].postponed).toBe(1);
+    tasks = applyCommands(tasks, [{ type: "move_task", taskId: "x", date: TOMORROW }], TODAY).tasks;
+    expect(tasks[0].postponed).toBe(2);
+  });
+
+  it("não soma quando a tarefa volta de amanhã para hoje", () => {
+    const tasks = applyCommands([task({ date: TOMORROW })], [{ type: "move_task", taskId: "x", date: TODAY }], TODAY).tasks;
+    expect(tasks[0].postponed).toBeUndefined();
+  });
+});
