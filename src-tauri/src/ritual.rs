@@ -1,11 +1,20 @@
+use std::collections::HashSet;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime};
 use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, Runtime};
+use tokio::sync::Notify;
+
+use crate::{secrets, telegram};
 
 pub const DEFAULT_TIME: &str = "21:00";
 const MAX_WAKE: Duration = Duration::from_secs(15 * 60);
 const PENDING_WINDOW_DAYS: u64 = 6;
+const HINT_WITH_BUTTONS: &str = "Use os botões ou mande \"amanhã: tarefa\" para planejar.";
+const HINT_PLAN: &str = "Mande \"amanhã: tarefa\" para planejar.";
+const CALLBACK_PREFIX: &str = "ritual";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingItem {
@@ -152,6 +161,232 @@ pub fn move_all_commands(s: &Summary, tomorrow: NaiveDate) -> Vec<Value> {
         .iter()
         .map(|p| json!({ "type": "move_task", "taskId": p.id, "date": key(tomorrow) }))
         .collect()
+}
+
+pub fn compose(s: &Summary, ai_enabled: bool) -> (String, bool) {
+    let buttons = !s.pending.is_empty();
+    let mut text = format_ritual(s);
+    if !ai_enabled {
+        text.push_str("\n\n");
+        text.push_str(if buttons {
+            HINT_WITH_BUTTONS
+        } else {
+            HINT_PLAN
+        });
+    }
+    (text, buttons)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Move,
+    Keep,
+}
+
+pub fn callback_data(action: Action, day: NaiveDate) -> String {
+    let name = match action {
+        Action::Move => "move",
+        Action::Keep => "keep",
+    };
+    format!("{CALLBACK_PREFIX}:{name}:{}", key(day))
+}
+
+pub fn parse_callback(data: &str) -> Option<(Action, NaiveDate)> {
+    let mut parts = data.splitn(3, ':');
+    if parts.next()? != CALLBACK_PREFIX {
+        return None;
+    }
+    let action = match parts.next()? {
+        "move" => Action::Move,
+        "keep" => Action::Keep,
+        _ => return None,
+    };
+    let day = NaiveDate::parse_from_str(parts.next()?, "%Y-%m-%d").ok()?;
+    Some((action, day))
+}
+
+pub fn keyboard(day: NaiveDate) -> Value {
+    json!({ "inline_keyboard": [[
+        { "text": "Levar todas para amanhã", "callback_data": callback_data(Action::Move, day) },
+        { "text": "Deixar como está", "callback_data": callback_data(Action::Keep, day) }
+    ]] })
+}
+
+pub fn after_move_reply(s: &Summary, result: &Value) -> String {
+    let text_of = |id: &str| {
+        s.pending
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.text.clone())
+            .unwrap_or_default()
+    };
+    let moved: Vec<String> = result["applied"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["taskId"].as_str())
+        .map(text_of)
+        .collect();
+    let rejected: Vec<String> = result["rejected"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            format!(
+                "✗ {} — {}",
+                text_of(r["cmd"]["taskId"].as_str().unwrap_or("")),
+                r["reason"].as_str().unwrap_or("recusada")
+            )
+        })
+        .collect();
+    if moved.is_empty() && rejected.is_empty() {
+        return "Nada pendente para levar.".into();
+    }
+    let mut lines = vec![];
+    match moved.len() {
+        0 => {}
+        1 => lines.push(format!("Levei \"{}\" para amanhã.", moved[0])),
+        n => lines.push(format!("Levei {n} tarefas para amanhã.")),
+    }
+    lines.extend(rejected);
+    let tomorrow: Vec<String> = s.tomorrow.iter().cloned().chain(moved).collect();
+    if !tomorrow.is_empty() {
+        lines.push(format!("Amanhã: {}.", tomorrow.join(" · ")));
+    }
+    lines.join("\n")
+}
+
+#[derive(Default)]
+pub struct RitualState {
+    wake: Notify,
+    handled: Mutex<HashSet<i64>>,
+}
+
+fn settings<R: Runtime>(app: &AppHandle<R>) -> RitualSettings {
+    RitualSettings {
+        enabled: telegram::config_value(app, "ritualEnabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        time: telegram::config_value(app, "ritualTime")
+            .and_then(|v| v.as_str().and_then(parse_time))
+            .unwrap_or_else(default_time),
+    }
+}
+
+fn last_sent<R: Runtime>(app: &AppHandle<R>) -> Option<NaiveDate> {
+    telegram::config_value(app, "ritualLastSent")
+        .and_then(|v| v.as_str().map(String::from))
+        .and_then(|v| NaiveDate::parse_from_str(&v, "%Y-%m-%d").ok())
+}
+
+fn chat_id<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    telegram::config_value(app, "chatId").and_then(|v| v.as_str().map(String::from))
+}
+
+fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("cliente http")
+}
+
+pub async fn send_ritual<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    chat: &str,
+    today: NaiveDate,
+) -> bool {
+    let summary = summarize(&telegram::all_tasks(app), today);
+    let (text, buttons) = compose(&summary, telegram::ai_enabled(app));
+    telegram::send_with(http, token, chat, &text, buttons.then(|| keyboard(today)))
+        .await
+        .is_some()
+}
+
+pub fn spawn_scheduler<R: Runtime>(app: AppHandle<R>) {
+    app.manage(RitualState::default());
+    tauri::async_runtime::spawn(async move {
+        let http = http_client();
+        loop {
+            let now = chrono::Local::now().naive_local();
+            let config = settings(&app);
+            let ready = telegram::agent_enabled(&app) && chat_id(&app).is_some();
+            if should_send_ritual(now, &config, last_sent(&app), ready)
+                && let (Some(token), Some(chat)) = (secrets::bot_token(), chat_id(&app))
+                && send_ritual(&app, &http, &token, &chat, now.date()).await
+            {
+                telegram::set_config_value(&app, "ritualLastSent", json!(key(now.date())));
+            }
+            let wait = next_wake(chrono::Local::now().naive_local(), &config);
+            let state = app.state::<RitualState>();
+            let _ = tokio::time::timeout(wait, state.wake.notified()).await;
+        }
+    });
+}
+
+pub async fn on_button<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    chat: &str,
+    message_id: i64,
+    data: &str,
+) {
+    if !app
+        .state::<RitualState>()
+        .handled
+        .lock()
+        .unwrap()
+        .insert(message_id)
+    {
+        return;
+    }
+    let _ = telegram::call::<Value>(
+        http,
+        token,
+        "editMessageReplyMarkup",
+        json!({ "chat_id": chat, "message_id": message_id, "reply_markup": { "inline_keyboard": [] } }),
+    )
+    .await;
+    let today = chrono::Local::now().date_naive();
+    let reply = match parse_callback(data) {
+        None => return,
+        Some((_, day)) if day != today => {
+            "Esse ritual já passou. Mande /ritual para ver o de hoje.".to_string()
+        }
+        Some((Action::Keep, _)) => "Combinado, até amanhã.".to_string(),
+        Some((Action::Move, _)) => {
+            let summary = summarize(&telegram::all_tasks(app), today);
+            let cmds = move_all_commands(&summary, today + Days::new(1));
+            if cmds.is_empty() {
+                "Nada pendente para levar.".to_string()
+            } else {
+                match telegram::dispatch(app, cmds).await {
+                    Some(result) => after_move_reply(&summary, &result),
+                    None => "Não consegui falar com o app. A janela está aberta?".to_string(),
+                }
+            }
+        }
+    };
+    telegram::send(http, token, chat, &reply).await;
+}
+
+#[tauri::command]
+pub fn ritual_reschedule(state: tauri::State<'_, RitualState>) {
+    state.wake.notify_one();
+}
+
+#[tauri::command]
+pub async fn ritual_send_now<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    let token = secrets::bot_token().ok_or("token do bot não configurado")?;
+    let chat = chat_id(&app).ok_or("nenhum chat autorizado: mande /start ao bot")?;
+    let today = chrono::Local::now().date_naive();
+    if send_ritual(&app, &http_client(), &token, &chat, today).await {
+        Ok(())
+    } else {
+        Err("não consegui enviar a mensagem ao Telegram".into())
+    }
 }
 
 #[cfg(test)]
@@ -323,6 +558,57 @@ mod tests {
         );
         assert_eq!(next_wake(at(10, 12, 0), &on("21:00")), MAX_WAKE);
         assert_eq!(next_wake(at(10, 21, 30), &on("21:00")), MAX_WAKE);
+    }
+
+    #[test]
+    fn sem_ia_a_mensagem_explica_o_que_funciona() {
+        let s = summarize(&board(), day(10));
+        let (with_ai, buttons) = compose(&s, true);
+        assert!(buttons);
+        assert_eq!(with_ai, format_ritual(&s));
+        let (without_ai, _) = compose(&s, false);
+        assert!(without_ai.ends_with("Use os botões ou mande \"amanhã: tarefa\" para planejar."));
+
+        let (empty, buttons) = compose(&summarize(&[], day(10)), false);
+        assert!(!buttons);
+        assert!(empty.ends_with("Mande \"amanhã: tarefa\" para planejar."));
+    }
+
+    #[test]
+    fn botoes_carregam_acao_e_data() {
+        let kb = keyboard(day(10));
+        assert_eq!(
+            kb["inline_keyboard"][0][0]["callback_data"],
+            "ritual:move:2026-12-10"
+        );
+        assert_eq!(
+            parse_callback("ritual:keep:2026-12-10"),
+            Some((Action::Keep, day(10)))
+        );
+        assert_eq!(parse_callback("ritual:move:ontem"), None);
+        assert_eq!(parse_callback("outra:move:2026-12-10"), None);
+    }
+
+    #[test]
+    fn resposta_depois_de_levar() {
+        let s = summarize(&board(), day(10));
+        let one = json!({ "applied": [{ "type": "move_task", "taskId": "c" }], "rejected": [] });
+        assert_eq!(
+            after_move_reply(&s, &one),
+            "Levei \"tarefa c\" para amanhã.\nAmanhã: tarefa d · tarefa c."
+        );
+        let both = json!({
+            "applied": [{ "taskId": "b" }],
+            "rejected": [{ "cmd": { "taskId": "c" }, "reason": "tarefa já está nesse dia" }]
+        });
+        assert_eq!(
+            after_move_reply(&s, &both),
+            "Levei \"tarefa b\" para amanhã.\n✗ tarefa c — tarefa já está nesse dia\nAmanhã: tarefa d · tarefa b."
+        );
+        assert_eq!(
+            after_move_reply(&s, &json!({})),
+            "Nada pendente para levar."
+        );
     }
 
     #[test]

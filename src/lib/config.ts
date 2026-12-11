@@ -9,6 +9,8 @@ export interface AgentConfig {
   aiEnabled: boolean;
   aiProvider: AiProvider;
   aiModel: string;
+  ritualEnabled: boolean;
+  ritualTime: string;
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -17,6 +19,8 @@ export const DEFAULT_CONFIG: AgentConfig = {
   aiEnabled: false,
   aiProvider: "openrouter",
   aiModel: "",
+  ritualEnabled: false,
+  ritualTime: "21:00",
 };
 
 export type EditableConfig = Omit<AgentConfig, "chatId">;
@@ -73,3 +77,6 @@ export interface LlmTestResult {
 
 export const listToolModels = () => invoke<ModelInfo[]>("llm_models");
 export const testLlm = (message: string) => invoke<LlmTestResult>("llm_test", { message });
+
+export const ritualReschedule = () => invoke<void>("ritual_reschedule");
+export const ritualSendNow = () => invoke<void>("ritual_send_now");
