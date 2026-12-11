@@ -71,6 +71,7 @@ struct Chat {
 
 pub fn spawn_poller<R: Runtime>(app: AppHandle<R>) {
     app.manage(Pending::default());
+    app.manage(crate::conversation::Conversations::default());
     tauri::async_runtime::spawn(async move {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(POLL_TIMEOUT + 10))
@@ -175,7 +176,7 @@ async fn handle_message<R: Runtime>(
     }
 
     let reply = if ai_enabled(app) {
-        crate::agent_loop::reply(app, &text).await
+        crate::agent_loop::reply(app, &chat, &text).await
     } else {
         match dispatch(app, cmds).await {
             Some(result) => format_reply(&result),

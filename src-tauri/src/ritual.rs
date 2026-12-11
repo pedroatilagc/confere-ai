@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime};
 use tokio::sync::Notify;
 
+use crate::conversation::Conversations;
+use crate::llm::ChatMessage;
 use crate::{secrets, telegram};
 
 pub const DEFAULT_TIME: &str = "21:00";
@@ -256,6 +258,19 @@ pub fn after_move_reply(s: &Summary, result: &Value) -> String {
     lines.join("\n")
 }
 
+pub fn history_text(text: &str, s: &Summary) -> String {
+    if s.pending.is_empty() {
+        return text.to_string();
+    }
+    let refs: Vec<String> = s
+        .pending
+        .iter()
+        .enumerate()
+        .map(|(i, p)| format!("{} → id {}", i + 1, p.id))
+        .collect();
+    format!("{text}\n[referência: {}]", refs.join("; "))
+}
+
 #[derive(Default)]
 pub struct RitualState {
     wake: Notify,
@@ -299,9 +314,21 @@ pub async fn send_ritual<R: Runtime>(
 ) -> bool {
     let summary = summarize(&telegram::all_tasks(app), today);
     let (text, buttons) = compose(&summary, telegram::ai_enabled(app));
-    telegram::send_with(http, token, chat, &text, buttons.then(|| keyboard(today)))
+    let sent = telegram::send_with(http, token, chat, &text, buttons.then(|| keyboard(today)))
         .await
-        .is_some()
+        .is_some();
+    if sent {
+        remember(app, chat, history_text(&text, &summary));
+    }
+    sent
+}
+
+fn remember<R: Runtime>(app: &AppHandle<R>, chat: &str, text: String) {
+    app.state::<Conversations>().push(
+        chat,
+        [ChatMessage::assistant(text)],
+        std::time::Instant::now(),
+    );
 }
 
 pub fn spawn_scheduler<R: Runtime>(app: AppHandle<R>) {
@@ -370,6 +397,7 @@ pub async fn on_button<R: Runtime>(
         }
     };
     telegram::send(http, token, chat, &reply).await;
+    remember(app, chat, reply);
 }
 
 #[tauri::command]
@@ -609,6 +637,18 @@ mod tests {
             after_move_reply(&s, &json!({})),
             "Nada pendente para levar."
         );
+    }
+
+    #[test]
+    fn historico_guarda_referencia_de_ids_que_o_usuario_nao_ve() {
+        let s = summarize(&board(), day(10));
+        let (sent, _) = compose(&s, true);
+        let stored = history_text(&sent, &s);
+        assert!(!sent.contains("referência"));
+        assert!(stored.starts_with(&sent));
+        assert!(stored.ends_with("\n[referência: 1 → id b; 2 → id c]"));
+        let empty = summarize(&[], day(10));
+        assert_eq!(history_text("Dia livre", &empty), "Dia livre");
     }
 
     #[test]

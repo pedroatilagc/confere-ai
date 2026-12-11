@@ -63,6 +63,10 @@ impl ChatMessage {
         Self::text("user", text)
     }
 
+    pub fn assistant(text: impl Into<String>) -> Self {
+        Self::text("assistant", text)
+    }
+
     pub fn tool(id: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
             tool_call_id: Some(id.into()),
