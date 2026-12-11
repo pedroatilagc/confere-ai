@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod agent_loop;
 pub mod llm;
+pub mod ritual;
 mod secrets;
 mod telegram;
 

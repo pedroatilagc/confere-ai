@@ -357,3 +357,26 @@ describe("applyCommands: complete_task e move_task", () => {
     expect(r.rejected).toEqual([{ cmd, reason }]);
   });
 });
+
+describe("applyCommands: levar pendências para amanhã em lote", () => {
+  it("move várias tarefas, preserva passos, volta doing para todo e recusa concluída", () => {
+    const tasks = [
+      withSubs({ id: "a", status: "doing", order: 1 }, [true, false]),
+      task({ id: "b", order: 2 }),
+      task({ id: "c", status: "done", order: 3 }),
+      task({ id: "d", date: TOMORROW, order: 1 }),
+    ];
+    const cmds = ["a", "b", "c"].map((taskId) => ({ type: "move_task", taskId, date: TOMORROW }));
+    const r = applyCommands(tasks, cmds, TODAY);
+
+    expect(r.applied.map((c) => c.type === "move_task" && c.taskId)).toEqual(["a", "b"]);
+    expect(r.rejected).toEqual([{ cmd: cmds[2], reason: "tarefa concluída não pode ir para amanhã" }]);
+    const byId = Object.fromEntries(r.tasks.map((t) => [t.id, t]));
+    expect(byId.a.date).toBe(TOMORROW);
+    expect(byId.a.status).toBe("todo");
+    expect(byId.a.subtasks?.map((s) => s.done)).toEqual([true, false]);
+    expect(byId.b.date).toBe(TOMORROW);
+    expect(byId.c.date).toBe(TODAY);
+    expect(new Set([byId.a.order, byId.b.order, byId.d.order]).size).toBe(3);
+  });
+});
