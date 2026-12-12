@@ -55,10 +55,11 @@ class Client:
         raise RuntimeError(f"HTTP {resp.status_code} após 3 tentativas")
 
 
-def run_case(client, model, case, fixtures, tools):
+def run_case(client, model, case, fixtures, histories, tools):
     board = Board(fixtures[case["tasks"]], TODAY)
     messages = [
         {"role": "system", "content": system_prompt(TODAY)},
+        *histories.get(case.get("history"), []),
         {"role": "user", "content": case["message"]},
     ]
     out = {"model": model, "id": case["id"], "category": case["category"], "calls": [], "text": "",
@@ -107,6 +108,7 @@ def main():
 
     cases = [c for c in load_cases(args.cases) if not args.only or c["category"] == args.only]
     fixtures = json.loads((ROOT / "fixtures.json").read_text(encoding="utf-8"))
+    histories = json.loads((ROOT / "histories.json").read_text(encoding="utf-8"))
     tools = json.loads((AGENT / "tools.json").read_text(encoding="utf-8"))
     client = Client(args.base_url, api_key)
 
@@ -119,7 +121,7 @@ def main():
     with open(raw_path, "w", encoding="utf-8") as raw:
         for model in args.model:
             for i, case in enumerate(cases, 1):
-                row = run_case(client, model, case, fixtures, tools)
+                row = run_case(client, model, case, fixtures, histories, tools)
                 rows.append(row)
                 raw.write(json.dumps(row, ensure_ascii=False) + "\n")
                 mark = "ok " if row["passou"] else "ERR"

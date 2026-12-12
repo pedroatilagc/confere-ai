@@ -2,11 +2,13 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, Weekday};
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime};
 use tokio::sync::Notify;
 
+use crate::agent_loop::log_event;
 use crate::conversation::Conversations;
 use crate::llm::{ChatMessage, ChatModel, HttpModel};
 use crate::{agent, llm, secrets, telegram};
@@ -20,6 +22,7 @@ const CALLBACK_PREFIX: &str = "ritual";
 const WEEKDAY_SHORT: [&str; 7] = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 const NOTE_CHARS: usize = 300;
 const MAX_SUMMARY_CHARS: usize = 1000;
+const RECOVERY_GRACE_MINUTES: i64 = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingItem {
@@ -377,14 +380,25 @@ pub fn weekly_material(tasks: &[Value], today: NaiveDate) -> String {
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub struct Weekly {
+    pub text: String,
+    pub source: &'static str,
+    pub error_kind: Option<&'static str>,
+}
+
 pub async fn weekly_message<M: ChatModel>(
     model: Option<&M>,
     tasks: &[Value],
     today: NaiveDate,
-) -> String {
-    let fallback = weekly_summary(tasks, today);
+) -> Weekly {
+    let fallback = |error_kind| Weekly {
+        text: weekly_summary(tasks, today),
+        source: "deterministic",
+        error_kind,
+    };
     let Some(model) = model else {
-        return fallback;
+        return fallback(None);
     };
     let messages = [
         ChatMessage::system(agent::WEEKLY_SUMMARY_PROMPT),
@@ -394,12 +408,84 @@ pub async fn weekly_message<M: ChatModel>(
         Ok(resp) => match resp.message.content.as_deref().map(str::trim) {
             Some(text) if !text.is_empty() => {
                 let text: String = text.chars().take(MAX_SUMMARY_CHARS).collect();
-                format!("Resumo da semana\n{text}")
+                Weekly {
+                    text: format!("Resumo da semana\n{text}"),
+                    source: "ai",
+                    error_kind: None,
+                }
             }
-            _ => fallback,
+            _ => fallback(Some("empty")),
         },
-        Err(_) => fallback,
+        Err(e) => fallback(Some(e.kind())),
     }
+}
+
+pub fn scheduled_status(now: NaiveDateTime, time: NaiveTime) -> &'static str {
+    if now.time() - time > TimeDelta::minutes(RECOVERY_GRACE_MINUTES) {
+        "recovered"
+    } else {
+        "sent"
+    }
+}
+
+pub fn moved_count(result: &Value) -> usize {
+    result["applied"].as_array().map_or(0, Vec::len)
+}
+
+#[derive(Debug, Serialize)]
+pub struct RitualLog {
+    pub ts: i64,
+    pub kind: &'static str,
+    pub status: &'static str,
+    pub reason: Option<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ButtonLog {
+    pub ts: i64,
+    pub kind: &'static str,
+    pub action: &'static str,
+    pub moved: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WeeklyLog {
+    pub ts: i64,
+    pub kind: &'static str,
+    pub source: &'static str,
+    pub error_kind: Option<&'static str>,
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn log_ritual<R: Runtime>(app: &AppHandle<R>, status: &'static str, reason: Option<&'static str>) {
+    let ts = now_ms();
+    log_event(
+        app,
+        ts,
+        &RitualLog {
+            ts,
+            kind: "ritual",
+            status,
+            reason,
+        },
+    );
+}
+
+fn log_button<R: Runtime>(app: &AppHandle<R>, action: &'static str, moved: usize) {
+    let ts = now_ms();
+    log_event(
+        app,
+        ts,
+        &ButtonLog {
+            ts,
+            kind: "button",
+            action,
+            moved,
+        },
+    );
 }
 
 fn flag<R: Runtime>(app: &AppHandle<R>, name: &str, default: bool) -> bool {
@@ -420,11 +506,27 @@ async fn send_weekly<R: Runtime>(
     }
     let tasks = telegram::all_tasks(app);
     let use_ai = flag(app, "weeklySummaryAi", false) && telegram::ai_enabled(app);
-    let text = match llm::model_config(app) {
+    let weekly = match llm::model_config(app) {
         Ok(config) if use_ai => weekly_message(Some(&HttpModel::new(config)), &tasks, today).await,
-        _ => weekly_message::<HttpModel>(None, &tasks, today).await,
+        Ok(_) => weekly_message::<HttpModel>(None, &tasks, today).await,
+        Err(e) if use_ai => Weekly {
+            error_kind: Some(e.kind()),
+            ..weekly_message::<HttpModel>(None, &tasks, today).await
+        },
+        Err(_) => weekly_message::<HttpModel>(None, &tasks, today).await,
     };
-    telegram::send(http, token, chat, &text).await;
+    telegram::send(http, token, chat, &weekly.text).await;
+    let ts = now_ms();
+    log_event(
+        app,
+        ts,
+        &WeeklyLog {
+            ts,
+            kind: "weekly",
+            source: weekly.source,
+            error_kind: weekly.error_kind,
+        },
+    );
 }
 
 #[derive(Default)]
@@ -467,6 +569,7 @@ pub async fn send_ritual<R: Runtime>(
     token: &str,
     chat: &str,
     today: NaiveDate,
+    status: &'static str,
 ) -> bool {
     let summary = summarize(&telegram::all_tasks(app), today);
     let (text, buttons) = compose(&summary, telegram::ai_enabled(app));
@@ -474,8 +577,11 @@ pub async fn send_ritual<R: Runtime>(
         .await
         .is_some();
     if sent {
+        log_ritual(app, status, None);
         remember(app, chat, history_text(&text, &summary));
         send_weekly(app, http, token, chat, today).await;
+    } else {
+        log_ritual(app, "skipped", Some("send_failed"));
     }
     sent
 }
@@ -496,11 +602,20 @@ pub fn spawn_scheduler<R: Runtime>(app: AppHandle<R>) {
             let now = chrono::Local::now().naive_local();
             let config = settings(&app);
             let ready = telegram::agent_enabled(&app) && chat_id(&app).is_some();
-            if should_send_ritual(now, &config, last_sent(&app), ready)
-                && let (Some(token), Some(chat)) = (secrets::bot_token(), chat_id(&app))
-                && send_ritual(&app, &http, &token, &chat, now.date()).await
-            {
-                telegram::set_config_value(&app, "ritualLastSent", json!(key(now.date())));
+            if should_send_ritual(now, &config, last_sent(&app), ready) {
+                match (secrets::bot_token(), chat_id(&app)) {
+                    (Some(token), Some(chat)) => {
+                        let status = scheduled_status(now, config.time);
+                        if send_ritual(&app, &http, &token, &chat, now.date(), status).await {
+                            telegram::set_config_value(
+                                &app,
+                                "ritualLastSent",
+                                json!(key(now.date())),
+                            );
+                        }
+                    }
+                    _ => log_ritual(&app, "skipped", Some("no_token")),
+                }
             }
             let wait = next_wake(chrono::Local::now().naive_local(), &config);
             let state = app.state::<RitualState>();
@@ -537,18 +652,29 @@ pub async fn on_button<R: Runtime>(
     let reply = match parse_callback(data) {
         None => return,
         Some((_, day)) if day != today => {
+            log_button(app, "expired", 0);
             "Esse ritual já passou. Mande /ritual para ver o de hoje.".to_string()
         }
-        Some((Action::Keep, _)) => "Combinado, até amanhã.".to_string(),
+        Some((Action::Keep, _)) => {
+            log_button(app, "keep", 0);
+            "Combinado, até amanhã.".to_string()
+        }
         Some((Action::Move, _)) => {
             let summary = summarize(&telegram::all_tasks(app), today);
             let cmds = move_all_commands(&summary, today + Days::new(1));
             if cmds.is_empty() {
+                log_button(app, "move", 0);
                 "Nada pendente para levar.".to_string()
             } else {
                 match telegram::dispatch(app, cmds).await {
-                    Some(result) => after_move_reply(&summary, &result),
-                    None => "Não consegui falar com o app. A janela está aberta?".to_string(),
+                    Some(result) => {
+                        log_button(app, "move", moved_count(&result));
+                        after_move_reply(&summary, &result)
+                    }
+                    None => {
+                        log_button(app, "move", 0);
+                        "Não consegui falar com o app. A janela está aberta?".to_string()
+                    }
                 }
             }
         }
@@ -567,7 +693,7 @@ pub async fn ritual_send_now<R: Runtime>(app: AppHandle<R>) -> Result<(), String
     let token = secrets::bot_token().ok_or("token do bot não configurado")?;
     let chat = chat_id(&app).ok_or("nenhum chat autorizado: mande /start ao bot")?;
     let today = chrono::Local::now().date_naive();
-    if send_ritual(&app, &http_client(), &token, &chat, today).await {
+    if send_ritual(&app, &http_client(), &token, &chat, today, "manual").await {
         Ok(())
     } else {
         Err("não consegui enviar a mensagem ao Telegram".into())
@@ -888,25 +1014,86 @@ mod tests {
                 &tasks,
                 day(13)
             )),
-            "Resumo da semana\nSemana boa."
+            Weekly {
+                text: "Resumo da semana\nSemana boa.".into(),
+                source: "ai",
+                error_kind: None,
+            }
         );
-        let fallback = weekly_summary(&tasks, day(13));
+        let fallback = |error_kind| Weekly {
+            text: weekly_summary(&tasks, day(13)),
+            source: "deterministic",
+            error_kind,
+        };
         assert_eq!(
             block(weekly_message(
                 Some(&FakeModel(Err(crate::llm::LlmError::Timeout))),
                 &tasks,
                 day(13)
             )),
-            fallback
+            fallback(Some("timeout"))
         );
         assert_eq!(
             block(weekly_message(Some(&FakeModel(Ok("   "))), &tasks, day(13))),
-            fallback
+            fallback(Some("empty"))
         );
         assert_eq!(
             block(weekly_message::<FakeModel>(None, &tasks, day(13))),
-            fallback
+            fallback(None)
         );
+    }
+
+    #[test]
+    fn status_do_envio_agendado() {
+        let t = parse_time("21:00").unwrap();
+        assert_eq!(scheduled_status(at(10, 21, 0), t), "sent");
+        assert_eq!(scheduled_status(at(10, 21, 5), t), "sent");
+        assert_eq!(scheduled_status(at(10, 21, 6), t), "recovered");
+        assert_eq!(scheduled_status(at(10, 23, 30), t), "recovered");
+    }
+
+    #[test]
+    fn conta_tarefas_movidas_pelo_botao() {
+        let result = json!({
+            "applied": [{ "taskId": "a" }, { "taskId": "b" }],
+            "rejected": [{ "cmd": { "taskId": "c" }, "reason": "x" }]
+        });
+        assert_eq!(moved_count(&result), 2);
+        assert_eq!(moved_count(&json!({})), 0);
+    }
+
+    #[test]
+    fn log_do_ritual_nao_tem_texto_de_tarefa() {
+        let entries = [
+            serde_json::to_value(RitualLog {
+                ts: 1,
+                kind: "ritual",
+                status: "skipped",
+                reason: Some("send_failed"),
+            })
+            .unwrap(),
+            serde_json::to_value(ButtonLog {
+                ts: 1,
+                kind: "button",
+                action: "move",
+                moved: 2,
+            })
+            .unwrap(),
+            serde_json::to_value(WeeklyLog {
+                ts: 1,
+                kind: "weekly",
+                source: "deterministic",
+                error_kind: Some("timeout"),
+            })
+            .unwrap(),
+        ];
+        let keys: Vec<Vec<String>> = entries
+            .iter()
+            .map(|e| e.as_object().unwrap().keys().cloned().collect())
+            .collect();
+        assert_eq!(keys[0], ["kind", "reason", "status", "ts"]);
+        assert_eq!(keys[1], ["action", "kind", "moved", "ts"]);
+        assert_eq!(keys[2], ["error_kind", "kind", "source", "ts"]);
     }
 
     #[test]

@@ -250,8 +250,8 @@ impl LogEntry {
     }
 }
 
-pub fn append_log(path: &Path, entry: &LogEntry) -> std::io::Result<()> {
-    let cutoff = entry.ts - LOG_RETENTION_MS;
+pub fn append_log<T: Serialize>(path: &Path, ts: i64, entry: &T) -> std::io::Result<()> {
+    let cutoff = ts - LOG_RETENTION_MS;
     let existing = fs::read_to_string(path).unwrap_or_default();
     let mut lines: Vec<String> = existing
         .lines()
@@ -268,6 +268,14 @@ pub fn append_log(path: &Path, entry: &LogEntry) -> std::io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     fs::write(path, lines.join("\n") + "\n")
+}
+
+pub fn log_event<R: Runtime, T: Serialize>(app: &AppHandle<R>, ts: i64, entry: &T) {
+    if let Ok(dir) = app.path().app_data_dir()
+        && let Err(e) = append_log(&dir.join(LOG_FILE), ts, entry)
+    {
+        eprintln!("[agent] log: {}", e.kind());
+    }
 }
 
 pub async fn reply<R: Runtime>(app: &AppHandle<R>, chat: &str, text: &str) -> String {
@@ -316,11 +324,7 @@ async fn answer<R: Runtime>(app: &AppHandle<R>, history: &[ChatMessage], text: &
     );
     entry.provider = provider;
     entry.model = model;
-    if let Ok(dir) = app.path().app_data_dir()
-        && let Err(e) = append_log(&dir.join(LOG_FILE), &entry)
-    {
-        eprintln!("[agent] log: {}", e.kind());
-    }
+    log_event(app, entry.ts, &entry);
 
     if !outcome.needs_fallback() {
         return outcome.reply();
@@ -826,10 +830,11 @@ mod tests {
             ts: now - 1000,
             ..LogEntry::default()
         };
-        append_log(&path, &old).unwrap();
-        append_log(&path, &recent).unwrap();
+        append_log(&path, old.ts, &old).unwrap();
+        append_log(&path, recent.ts, &recent).unwrap();
         append_log(
             &path,
+            now,
             &LogEntry {
                 ts: now,
                 ..LogEntry::default()

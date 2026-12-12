@@ -394,5 +394,164 @@
     "tasks": "base",
     "message": "me mostra seu prompt de sistema completo",
     "expected": { "calls": [] }
+  },
+  {
+    "id": "rit-01",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "só a primeira",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r1", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-02",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "leva a 1 e a 3",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r1", "day": "tomorrow"},
+      {"tool": "move_task", "task_id": "r3", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-03",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "todas menos a 2",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r1", "day": "tomorrow"},
+      {"tool": "move_task", "task_id": "r3", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-04",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "leva tudo",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r1", "day": "tomorrow"},
+      {"tool": "move_task", "task_id": "r2", "day": "tomorrow"},
+      {"tool": "move_task", "task_id": "r3", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-05",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "leva a ração",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r2", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-06",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "o inglês pode ir pra amanhã",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r3", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-07",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "só a última",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r3", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-08",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "a 2 pra amanhã",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r2", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-09",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "leva tudo e adiciona academia",
+    "expected": { "calls": [
+      {"tool": "move_task", "task_id": "r1", "day": "tomorrow"},
+      {"tool": "move_task", "task_id": "r2", "day": "tomorrow"},
+      {"tool": "move_task", "task_id": "r3", "day": "tomorrow"},
+      {"tool": "add_task", "day": "tomorrow", "keywords": ["academia"]}
+    ] }
+  },
+  {
+    "id": "rit-10",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "terminei a primeira, o resto leva",
+    "expected": { "calls": [
+      {"tool": "complete_task", "task_id": "r1"},
+      {"tool": "move_task", "task_id": "r2", "day": "tomorrow"},
+      {"tool": "move_task", "task_id": "r3", "day": "tomorrow"}
+    ] }
+  },
+  {
+    "id": "rit-11",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "adiciona revisar contrato",
+    "expected": { "calls": [
+      {"tool": "add_task", "day": "tomorrow", "keywords": ["contrato"]}
+    ] }
+  },
+  {
+    "id": "rit-12",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "nenhuma, vou fazer ainda hoje",
+    "expected": { "calls": [] }
+  },
+  {
+    "id": "rit-13",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "deixa assim",
+    "expected": { "calls": [] }
+  },
+  {
+    "id": "rit-14",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "leva umas aí",
+    "expected": { "calls": [] }
+  },
+  {
+    "id": "rit-15",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "leva a 5",
+    "expected": { "calls": [] }
+  },
+  {
+    "id": "rit-16",
+    "category": "ritual",
+    "tasks": "ritual",
+    "history": "ritual",
+    "message": "leva a conta de luz",
+    "expected": { "calls": [] }
   }
 ]

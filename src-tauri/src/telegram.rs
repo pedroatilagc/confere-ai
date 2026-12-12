@@ -157,7 +157,7 @@ async fn handle_message<R: Runtime>(
         "/amanha" | "/amanhã" => return send(http, token, &chat, &list_day(app, 1)).await,
         "/ritual" => {
             let today = chrono::Local::now().date_naive();
-            crate::ritual::send_ritual(app, http, token, &chat, today).await;
+            crate::ritual::send_ritual(app, http, token, &chat, today, "manual").await;
             return;
         }
         c if c.starts_with('/') => return,
