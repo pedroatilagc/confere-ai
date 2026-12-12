@@ -42,6 +42,20 @@ struct Resp<T> {
 struct Update {
     update_id: i64,
     message: Option<Message>,
+    callback_query: Option<CallbackQuery>,
+}
+
+#[derive(Deserialize)]
+struct CallbackQuery {
+    id: String,
+    data: Option<String>,
+    message: Option<CallbackMessage>,
+}
+
+#[derive(Deserialize)]
+struct CallbackMessage {
+    message_id: i64,
+    chat: Chat,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +71,7 @@ struct Chat {
 
 pub fn spawn_poller<R: Runtime>(app: AppHandle<R>) {
     app.manage(Pending::default());
+    app.manage(crate::conversation::Conversations::default());
     tauri::async_runtime::spawn(async move {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(POLL_TIMEOUT + 10))
@@ -93,7 +108,7 @@ async fn poll_once<R: Runtime>(
         http,
         token,
         "getUpdates",
-        json!({ "offset": offset, "timeout": POLL_TIMEOUT, "allowed_updates": ["message"] }),
+        json!({ "offset": offset, "timeout": POLL_TIMEOUT, "allowed_updates": ["message", "callback_query"] }),
     )
     .await?;
 
@@ -101,6 +116,9 @@ async fn poll_once<R: Runtime>(
         write_offset(app, u.update_id + 1);
         if let Some(msg) = u.message {
             handle_message(app, http, token, msg).await;
+        }
+        if let Some(cb) = u.callback_query {
+            handle_callback(app, http, token, cb).await;
         }
     }
     Ok(())
@@ -137,6 +155,11 @@ async fn handle_message<R: Runtime>(
     match command.as_str() {
         "/hoje" => return send(http, token, &chat, &list_day(app, 0)).await,
         "/amanha" | "/amanhã" => return send(http, token, &chat, &list_day(app, 1)).await,
+        "/ritual" => {
+            let today = chrono::Local::now().date_naive();
+            crate::ritual::send_ritual(app, http, token, &chat, today, "manual").await;
+            return;
+        }
         c if c.starts_with('/') => return,
         _ => {}
     }
@@ -153,7 +176,7 @@ async fn handle_message<R: Runtime>(
     }
 
     let reply = if ai_enabled(app) {
-        crate::agent_loop::reply(app, &text).await
+        crate::agent_loop::reply(app, &chat, &text).await
     } else {
         match dispatch(app, cmds).await {
             Some(result) => format_reply(&result),
@@ -163,17 +186,44 @@ async fn handle_message<R: Runtime>(
     send(http, token, &chat, &reply).await;
 }
 
+async fn handle_callback<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    cb: CallbackQuery,
+) {
+    let _ = call::<Value>(
+        http,
+        token,
+        "answerCallbackQuery",
+        json!({ "callback_query_id": cb.id }),
+    )
+    .await;
+    let (Some(message), Some(data)) = (cb.message, cb.data) else {
+        return;
+    };
+    let chat = message.chat.id.to_string();
+    let authorized = config_value(app, "chatId").and_then(|v| v.as_str().map(String::from));
+    if authorized.as_deref() != Some(chat.as_str()) {
+        return;
+    }
+    crate::ritual::on_button(app, http, token, &chat, message.message_id, &data).await;
+}
+
+pub(crate) fn all_tasks<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
+    app.store("tasks.json")
+        .ok()
+        .and_then(|s| s.get("tasks"))
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+}
+
 fn list_day<R: Runtime>(app: &AppHandle<R>, offset: u64) -> String {
     let day = chrono::Local::now().date_naive() + chrono::Days::new(offset);
     let key = day.format("%Y-%m-%d").to_string();
     let title = if offset == 0 { "Hoje" } else { "Amanhã" };
 
-    let all = app
-        .store("tasks.json")
-        .ok()
-        .and_then(|s| s.get("tasks"))
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default();
+    let all = all_tasks(app);
     let mut tasks: Vec<&Value> = all
         .iter()
         .filter(|t| t["date"].as_str() == Some(key.as_str()))
@@ -319,7 +369,7 @@ fn when_on(cmd: &Value, today: chrono::NaiveDate) -> &'static str {
     }
 }
 
-async fn call<T: for<'de> Deserialize<'de>>(
+pub(crate) async fn call<T: for<'de> Deserialize<'de>>(
     http: &reqwest::Client,
     token: &str,
     method: &str,
@@ -343,16 +393,27 @@ async fn call<T: for<'de> Deserialize<'de>>(
     }
 }
 
-async fn send(http: &reqwest::Client, token: &str, chat: &str, text: &str) {
-    if let Err(e) = call::<Value>(
-        http,
-        token,
-        "sendMessage",
-        json!({ "chat_id": chat, "text": text }),
-    )
-    .await
-    {
-        eprintln!("[telegram] sendMessage: {e}");
+pub(crate) async fn send(http: &reqwest::Client, token: &str, chat: &str, text: &str) {
+    send_with(http, token, chat, text, None).await;
+}
+
+pub(crate) async fn send_with(
+    http: &reqwest::Client,
+    token: &str,
+    chat: &str,
+    text: &str,
+    reply_markup: Option<Value>,
+) -> Option<i64> {
+    let mut body = json!({ "chat_id": chat, "text": text });
+    if let Some(markup) = reply_markup {
+        body["reply_markup"] = markup;
+    }
+    match call::<Value>(http, token, "sendMessage", body).await {
+        Ok(msg) => msg["message_id"].as_i64(),
+        Err(e) => {
+            eprintln!("[telegram] sendMessage: {e}");
+            None
+        }
     }
 }
 
@@ -365,7 +426,7 @@ pub(crate) fn config_value<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<
         .filter(|v| !v.is_null())
 }
 
-fn set_config_value<R: Runtime>(app: &AppHandle<R>, key: &str, value: Value) {
+pub(crate) fn set_config_value<R: Runtime>(app: &AppHandle<R>, key: &str, value: Value) {
     let Ok(store) = app.store(CONFIG_FILE) else {
         return;
     };
@@ -378,13 +439,13 @@ fn set_config_value<R: Runtime>(app: &AppHandle<R>, key: &str, value: Value) {
     let _ = store.save();
 }
 
-fn ai_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(crate) fn ai_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
     config_value(app, "aiEnabled")
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
 }
 
-fn agent_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(crate) fn agent_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
     config_value(app, "agentEnabled")
         .and_then(|v| v.as_bool())
         .unwrap_or(false)

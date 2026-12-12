@@ -10,6 +10,7 @@ pub fn debug_inject(app: tauri::AppHandle, cmds: serde_json::Value) -> Result<()
 
 pub const SYSTEM_PROMPT: &str = include_str!("../../agent/system_prompt.md");
 pub const TOOLS_JSON: &str = include_str!("../../agent/tools.json");
+pub const WEEKLY_SUMMARY_PROMPT: &str = include_str!("../../agent/weekly_summary_prompt.md");
 pub const TOOL_NAMES: [&str; 6] = [
     "add_task",
     "add_subtask",

@@ -29,6 +29,7 @@ export interface Task {
   note?: Note;
   source?: Source;
   subtasks?: Subtask[];
+  postponed?: number;
 }
 
 export type AgentCommand =

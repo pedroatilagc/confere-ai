@@ -8,6 +8,8 @@ import {
   hasOpenrouterKey,
   listToolModels,
   loadConfig,
+  ritualReschedule,
+  ritualSendNow,
   saveConfig,
   setBotToken,
   setOpenrouterKey,
@@ -23,6 +25,7 @@ const SAVE_DELAY = 500;
 
 export function Settings({ onClose }: { onClose(): void }) {
   const [config, setConfig] = useState<AgentConfig | null>(null);
+  const [hasKey, setHasKey] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<Partial<EditableConfig> | null>(null);
 
@@ -35,6 +38,10 @@ export function Settings({ onClose }: { onClose(): void }) {
   }, []);
 
   useEffect(() => {
+    hasOpenrouterKey().then(setHasKey).catch(console.error);
+  }, []);
+
+  useEffect(() => {
     loadConfig()
       .then(setConfig)
       .catch((e) => {
@@ -43,7 +50,7 @@ export function Settings({ onClose }: { onClose(): void }) {
       });
     return () => {
       window.clearTimeout(timer.current);
-      if (pending.current) saveConfig(pending.current).catch(console.error);
+      if (pending.current) persist(pending.current);
     };
   }, []);
 
@@ -54,7 +61,7 @@ export function Settings({ onClose }: { onClose(): void }) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       pending.current = null;
-      saveConfig(toSave).catch(console.error);
+      persist(toSave);
     }, SAVE_DELAY);
   };
 
@@ -62,7 +69,7 @@ export function Settings({ onClose }: { onClose(): void }) {
     window.clearTimeout(timer.current);
     const toSave = pending.current;
     pending.current = null;
-    if (toSave) await saveConfig(toSave);
+    if (toSave) await saveConfig(toSave).then(ritualReschedule);
   };
 
   const unlink = () => {
@@ -156,8 +163,8 @@ export function Settings({ onClose }: { onClose(): void }) {
                 emptyHint="Crie uma chave em openrouter.ai/keys e cole aqui."
                 placeholder="sk-or-…"
                 has={hasOpenrouterKey}
-                set={setOpenrouterKey}
-                clear={clearOpenrouterKey}
+                set={(key) => setOpenrouterKey(key).then(() => setHasKey(true))}
+                clear={() => clearOpenrouterKey().then(() => setHasKey(false))}
               />
             )}
             <ModelField
@@ -168,12 +175,129 @@ export function Settings({ onClose }: { onClose(): void }) {
             <TestConnection beforeTest={flush} />
           </section>
 
+          <section className="settings-group">
+            <div className="switch-row">
+              <div>
+                <h2>Ritual da noite</h2>
+                <p className="hint">No horário escolhido, o bot manda o balanço do dia e oferece levar as pendências para amanhã.</p>
+              </div>
+              <button
+                role="switch"
+                aria-checked={config.ritualEnabled}
+                aria-label="Ritual ativo"
+                className="switch"
+                onClick={() => update({ ritualEnabled: !config.ritualEnabled })}
+              >
+                <span />
+              </button>
+            </div>
+            <Field label="Horário">
+              <input
+                className="input"
+                type="time"
+                value={config.ritualTime}
+                onChange={(e) => e.target.value && update({ ritualTime: e.target.value })}
+              />
+            </Field>
+            <SwitchField
+              label="Resumo semanal"
+              hint="Aos domingos, junto do ritual, um balanço dos últimos 7 dias. Feito no próprio app, sem enviar nada para fora."
+              checked={config.weeklySummary}
+              onChange={(weeklySummary) => update({ weeklySummary })}
+            />
+            <SwitchField
+              label="Resumo semanal com IA"
+              hint={
+                aiReady(config, hasKey)
+                  ? "O texto das suas tarefas e notas da semana será enviado ao provedor de IA configurado. Com Ollama, nada sai do computador."
+                  : "Ligue o resumo semanal e configure a IA acima para usar esta opção."
+              }
+              checked={config.weeklySummaryAi && config.weeklySummary && aiReady(config, hasKey)}
+              disabled={!config.weeklySummary || !aiReady(config, hasKey)}
+              onChange={(weeklySummaryAi) => update({ weeklySummaryAi })}
+            />
+            <SendRitualNow beforeSend={flush} />
+            <p className="hint">O ritual só é enviado com o app aberto (mesmo minimizado).</p>
+          </section>
+
           <p className="settings-note">
             Salvo automaticamente em <code>config.json</code>, separado das tarefas. O token do bot e a chave da
             IA ficam no Gerenciador de Credenciais do Windows, nunca em arquivo.
           </p>
         </>
       )}
+    </div>
+  );
+}
+
+const aiReady = (c: AgentConfig, hasKey: boolean) =>
+  c.aiEnabled && !!c.aiModel && (c.aiProvider === "ollama" || hasKey);
+
+function SwitchField({
+  label,
+  hint,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange(v: boolean): void;
+}) {
+  return (
+    <div className="field switch-row">
+      <div>
+        <span className="field-label">{label}</span>
+        <p className="hint">{hint}</p>
+      </div>
+      <button
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        className="switch"
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+      >
+        <span />
+      </button>
+    </div>
+  );
+}
+
+const persist = (patch: Partial<EditableConfig>) => {
+  saveConfig(patch).then(ritualReschedule).catch(console.error);
+};
+
+function SendRitualNow({ beforeSend }: { beforeSend(): Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+
+  const run = async () => {
+    setBusy(true);
+    setResult("");
+    try {
+      await beforeSend();
+      await ritualSendNow();
+      setResult("Enviado. Confira o Telegram.");
+    } catch (e) {
+      setResult(`Falhou: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="field">
+      <span className="field-label">Enviar agora (teste)</span>
+      <div className="secret-row">
+        <span className="hint">Manda o ritual de hoje sem contar como o envio do dia.</span>
+        <button type="button" className="secret-toggle" onClick={run} disabled={busy}>
+          {busy ? "Enviando…" : "Enviar"}
+        </button>
+      </div>
+      {result && <p className="hint">{result}</p>}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 pub mod agent;
 pub mod agent_loop;
+pub mod conversation;
 pub mod llm;
+pub mod ritual;
 mod secrets;
 mod telegram;
 
@@ -27,6 +29,7 @@ pub fn run() {
                 }
             }
             telegram::spawn_poller(app.handle().clone());
+            ritual::spawn_scheduler(app.handle().clone());
             Ok(())
         });
 
@@ -42,6 +45,8 @@ pub fn run() {
         secrets::has_openrouter_key,
         llm::llm_models,
         llm::llm_test,
+        ritual::ritual_reschedule,
+        ritual::ritual_send_now,
     ]);
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -54,6 +59,8 @@ pub fn run() {
         secrets::has_openrouter_key,
         llm::llm_models,
         llm::llm_test,
+        ritual::ritual_reschedule,
+        ritual::ritual_send_now,
     ]);
 
     builder

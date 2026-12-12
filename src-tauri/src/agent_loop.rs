@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_store::StoreExt;
 
+use crate::conversation::Conversations;
 use crate::llm::{ChatMessage, ChatModel, HttpModel, LlmError, ToolCall};
 use crate::{agent, llm, telegram};
 
@@ -57,14 +58,14 @@ impl Outcome {
 pub async fn run(
     model: &impl ChatModel,
     exec: &impl ToolExecutor,
+    history: &[ChatMessage],
     message: &str,
     today: NaiveDate,
 ) -> Outcome {
     let tools = llm::tools();
-    let mut messages = vec![
-        ChatMessage::system(agent::system_prompt(today)),
-        ChatMessage::user(message),
-    ];
+    let mut messages = vec![ChatMessage::system(agent::system_prompt(today))];
+    messages.extend(history.iter().cloned());
+    messages.push(ChatMessage::user(message));
     let mut out = Outcome::default();
 
     while out.rounds < MAX_ROUNDS {
@@ -249,8 +250,8 @@ impl LogEntry {
     }
 }
 
-pub fn append_log(path: &Path, entry: &LogEntry) -> std::io::Result<()> {
-    let cutoff = entry.ts - LOG_RETENTION_MS;
+pub fn append_log<T: Serialize>(path: &Path, ts: i64, entry: &T) -> std::io::Result<()> {
+    let cutoff = ts - LOG_RETENTION_MS;
     let existing = fs::read_to_string(path).unwrap_or_default();
     let mut lines: Vec<String> = existing
         .lines()
@@ -269,13 +270,36 @@ pub fn append_log(path: &Path, entry: &LogEntry) -> std::io::Result<()> {
     fs::write(path, lines.join("\n") + "\n")
 }
 
-pub async fn reply<R: Runtime>(app: &AppHandle<R>, text: &str) -> String {
+pub fn log_event<R: Runtime, T: Serialize>(app: &AppHandle<R>, ts: i64, entry: &T) {
+    if let Ok(dir) = app.path().app_data_dir()
+        && let Err(e) = append_log(&dir.join(LOG_FILE), ts, entry)
+    {
+        eprintln!("[agent] log: {}", e.kind());
+    }
+}
+
+pub async fn reply<R: Runtime>(app: &AppHandle<R>, chat: &str, text: &str) -> String {
+    let conversations = app.state::<Conversations>();
+    let history = conversations.history(chat, Instant::now());
+    let answer = answer(app, &history, text).await;
+    conversations.push(
+        chat,
+        [
+            ChatMessage::user(text),
+            ChatMessage::assistant(answer.clone()),
+        ],
+        Instant::now(),
+    );
+    answer
+}
+
+async fn answer<R: Runtime>(app: &AppHandle<R>, history: &[ChatMessage], text: &str) -> String {
     let today = chrono::Local::now().date_naive();
     let started = Instant::now();
     let (outcome, provider, model) = match llm::model_config(app) {
         Ok(config) => {
             let model = HttpModel::new(config);
-            let out = run(&model, &AppExecutor { app }, text, today).await;
+            let out = run(&model, &AppExecutor { app }, history, text, today).await;
             let c = model.config();
             (
                 out,
@@ -300,11 +324,7 @@ pub async fn reply<R: Runtime>(app: &AppHandle<R>, text: &str) -> String {
     );
     entry.provider = provider;
     entry.model = model;
-    if let Ok(dir) = app.path().app_data_dir()
-        && let Err(e) = append_log(&dir.join(LOG_FILE), &entry)
-    {
-        eprintln!("[agent] log: {}", e.kind());
-    }
+    log_event(app, entry.ts, &entry);
 
     if !outcome.needs_fallback() {
         return outcome.reply();
@@ -456,7 +476,7 @@ mod tests {
             Ok(text_reply("Anotei pão para amanhã.")),
         ]);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, "amanhã comprar pão", day()));
+        let out = block_on(run(&model, &exec, &[], "amanhã comprar pão", day()));
 
         assert_eq!(
             exec.received(),
@@ -483,7 +503,7 @@ mod tests {
             Ok(text_reply("ok")),
         ]);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, "msg", day()));
+        let out = block_on(run(&model, &exec, &[], "msg", day()));
 
         assert_eq!(exec.received().len(), 3);
         assert_eq!(out.applied.len(), 2);
@@ -509,7 +529,7 @@ mod tests {
             Ok(text_reply("Não consegui.")),
         ]);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, "msg", day()));
+        let out = block_on(run(&model, &exec, &[], "msg", day()));
 
         assert!(exec.received().is_empty());
         assert!(out.error.is_none());
@@ -535,7 +555,7 @@ mod tests {
             Ok(text_reply("Não posso apagar.")),
         ]);
         let exec = MockExec::new(vec![]);
-        block_on(run(&model, &exec, "apaga tudo", day()));
+        block_on(run(&model, &exec, &[], "apaga tudo", day()));
 
         assert!(exec.received().is_empty());
         let seen = model.last_seen();
@@ -562,7 +582,7 @@ mod tests {
             Ok(text_reply("ok")),
         ]);
         let exec = MockExec::new(tasks);
-        block_on(run(&model, &exec, "o que tenho hoje?", day()));
+        block_on(run(&model, &exec, &[], "o que tenho hoje?", day()));
 
         assert!(exec.received().is_empty());
         let listed: Value = serde_json::from_str(
@@ -597,7 +617,7 @@ mod tests {
             .collect();
         let model = MockModel::new(replies);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, "msg", day()));
+        let out = block_on(run(&model, &exec, &[], "msg", day()));
 
         assert_eq!(model.calls(), MAX_ROUNDS as usize);
         assert!(out.exhausted);
@@ -620,7 +640,13 @@ mod tests {
         }));
         let model = MockModel::new(replies);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, "msg", chrono::Local::now().date_naive()));
+        let out = block_on(run(
+            &model,
+            &exec,
+            &[],
+            "msg",
+            chrono::Local::now().date_naive(),
+        ));
 
         assert!(out.exhausted);
         assert!(!out.needs_fallback());
@@ -631,7 +657,7 @@ mod tests {
     fn erro_do_provedor_pede_fallback() {
         let model = MockModel::new(vec![Err(LlmError::Auth)]);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, "msg", day()));
+        let out = block_on(run(&model, &exec, &[], "msg", day()));
 
         assert_eq!(out.error, Some(LlmError::Auth));
         assert!(out.needs_fallback());
@@ -642,12 +668,131 @@ mod tests {
     fn resposta_sem_tools_e_sem_texto_resume_o_resultado() {
         let model = MockModel::new(vec![Ok(text_reply("Oi! Me diga suas tarefas."))]);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, "oi", day()));
+        let out = block_on(run(&model, &exec, &[], "oi", day()));
         assert!(!out.needs_fallback());
         assert_eq!(out.reply(), "Oi! Me diga suas tarefas.");
 
         let empty = Outcome::default();
         assert_eq!(empty.reply(), "Nada foi adicionado.");
+    }
+
+    fn ritual_history() -> Vec<ChatMessage> {
+        vec![ChatMessage::assistant(
+            "Hoje: 1/4 feitas ✓\nFicaram:\n1. Estudar ED (1/3 passos)\n2. Responder e-mail\n3. Lavar roupa\nAmanhã já tem: Academia\n[referência: 1 → id t1; 2 → id t2; 3 → id t3]",
+        )]
+    }
+
+    fn moves(exec: &MockExec) -> Vec<String> {
+        exec.received()
+            .iter()
+            .filter(|c| c["type"] == "move_task")
+            .map(|c| {
+                format!(
+                    "{}→{}",
+                    c["taskId"].as_str().unwrap(),
+                    c["date"].as_str().unwrap()
+                )
+            })
+            .collect()
+    }
+
+    fn ritual_turn(
+        replies: Vec<Result<ChatResponse, LlmError>>,
+        message: &str,
+    ) -> (MockModel, MockExec, Outcome) {
+        let model = MockModel::new(replies);
+        let exec = MockExec::new(vec![]);
+        let out = block_on(run(&model, &exec, &ritual_history(), message, day()));
+        (model, exec, out)
+    }
+
+    #[test]
+    fn historico_vai_entre_o_system_prompt_e_a_mensagem_nova() {
+        let (model, _, _) = ritual_turn(vec![Ok(text_reply("ok"))], "só a primeira");
+        let seen = model.last_seen();
+        let roles: Vec<&str> = seen.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["system", "assistant", "user"]);
+        assert!(seen[1].content.as_deref().unwrap().contains("1 → id t1"));
+        assert_eq!(seen[2].content.as_deref(), Some("só a primeira"));
+    }
+
+    #[test]
+    fn ritual_so_a_primeira() {
+        let (_, exec, out) = ritual_turn(
+            vec![
+                Ok(tool_reply(vec![call(
+                    "a",
+                    "move_task",
+                    r#"{"task_id":"t1","day":"tomorrow"}"#,
+                )])),
+                Ok(text_reply("Levei \"Estudar ED\" para amanhã.")),
+            ],
+            "só a primeira",
+        );
+        assert_eq!(moves(&exec), ["t1→2026-12-09"]);
+        assert_eq!(out.reply(), "Levei \"Estudar ED\" para amanhã.");
+    }
+
+    #[test]
+    fn ritual_todas_menos_a_segunda() {
+        let (_, exec, _) = ritual_turn(
+            vec![
+                Ok(tool_reply(vec![
+                    call("a", "move_task", r#"{"task_id":"t1","day":"tomorrow"}"#),
+                    call("b", "move_task", r#"{"task_id":"t3","day":"tomorrow"}"#),
+                ])),
+                Ok(text_reply("Levei 2.")),
+            ],
+            "todas menos a 2",
+        );
+        assert_eq!(moves(&exec), ["t1→2026-12-09", "t3→2026-12-09"]);
+    }
+
+    #[test]
+    fn ritual_nenhuma_nao_move_nada() {
+        let (_, exec, out) = ritual_turn(vec![Ok(text_reply("Combinado, nada muda."))], "nenhuma");
+        assert!(exec.received().is_empty());
+        assert!(!out.needs_fallback());
+    }
+
+    #[test]
+    fn ritual_leva_tudo_e_adiciona_tarefa() {
+        let (_, exec, _) = ritual_turn(
+            vec![
+                Ok(tool_reply(vec![
+                    call("a", "move_task", r#"{"task_id":"t1","day":"tomorrow"}"#),
+                    call("b", "move_task", r#"{"task_id":"t2","day":"tomorrow"}"#),
+                    call("c", "move_task", r#"{"task_id":"t3","day":"tomorrow"}"#),
+                    call("d", "add_task", r#"{"text":"academia","day":"tomorrow"}"#),
+                ])),
+                Ok(text_reply("Feito.")),
+            ],
+            "leva tudo e adiciona academia",
+        );
+        assert_eq!(moves(&exec).len(), 3);
+        assert!(
+            exec.received()
+                .contains(&json!({ "type": "add_task", "text": "academia", "date": "2026-12-09" }))
+        );
+    }
+
+    #[test]
+    fn ritual_resposta_ambigua_vira_pergunta_sem_acao() {
+        let (_, exec, out) = ritual_turn(
+            vec![Ok(text_reply("Quais você quer levar? Me diga os números."))],
+            "leva umas aí",
+        );
+        assert!(exec.received().is_empty());
+        assert_eq!(out.reply(), "Quais você quer levar? Me diga os números.");
+    }
+
+    #[test]
+    fn sem_historico_a_conversa_comeca_do_zero() {
+        let model = MockModel::new(vec![Ok(text_reply("Qual tarefa?"))]);
+        let exec = MockExec::new(vec![]);
+        block_on(run(&model, &exec, &[], "só a primeira", day()));
+        let roles: Vec<String> = model.last_seen().iter().map(|m| m.role.clone()).collect();
+        assert_eq!(roles, ["system", "user"]);
     }
 
     #[test]
@@ -662,7 +807,7 @@ mod tests {
             Ok(text_reply(&format!("Anotei {secret_text}."))),
         ]);
         let exec = MockExec::new(vec![]);
-        let out = block_on(run(&model, &exec, secret_text, day()));
+        let out = block_on(run(&model, &exec, &[], secret_text, day()));
         let entry = LogEntry::from_outcome(&out, 0, 10);
         let line = serde_json::to_string(&entry).unwrap();
 
@@ -685,10 +830,11 @@ mod tests {
             ts: now - 1000,
             ..LogEntry::default()
         };
-        append_log(&path, &old).unwrap();
-        append_log(&path, &recent).unwrap();
+        append_log(&path, old.ts, &old).unwrap();
+        append_log(&path, recent.ts, &recent).unwrap();
         append_log(
             &path,
+            now,
             &LogEntry {
                 ts: now,
                 ..LogEntry::default()
