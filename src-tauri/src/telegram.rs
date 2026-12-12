@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 
 use crate::agent::AGENT_EVENT;
 use crate::secrets;
+use crate::stt::{self, Transcriber};
 use crate::voice::{self, Clip};
 
 const API: &str = "https://api.telegram.org";
@@ -198,10 +199,30 @@ async fn handle_voice<R: Runtime>(
     let max = config_value(app, "voiceMaxSeconds")
         .and_then(|v| v.as_u64())
         .unwrap_or(voice::DEFAULT_MAX_SECONDS);
-    let step = voice::voice_step(authorized, chat, &clip, false, max);
+    let step = voice::voice_step(authorized, chat, &clip, stt::stt_ready(app), max);
     if let Some(reply) = voice::step_reply(&step) {
         send(http, token, chat, &reply).await;
+        return;
     }
+    if step != voice::Step::Fetch {
+        return;
+    }
+    let reply = match (
+        voice::fetch_clip(&voice::HttpFiles { http, token }, &clip).await,
+        stt::stt_config(app),
+    ) {
+        (Ok(audio), Ok(config)) => {
+            match stt::HttpTranscriber::new(config).transcribe(audio).await {
+                Ok(text) => match stt::clean_transcript(&text) {
+                    Some(text) => format!("🎤 Entendi: {text}"),
+                    None => "Não entendi o áudio. Pode repetir ou mandar por texto?".into(),
+                },
+                Err(_) => "Não consegui transcrever o áudio agora. Pode mandar por texto?".into(),
+            }
+        }
+        _ => "Não consegui transcrever o áudio agora. Pode mandar por texto?".into(),
+    };
+    send(http, token, chat, &reply).await;
 }
 
 async fn handle_callback<R: Runtime>(

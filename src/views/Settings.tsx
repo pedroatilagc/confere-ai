@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   DEFAULT_CONFIG,
+  STT_DEFAULT_MODEL,
+  clearSttKey,
+  hasSttKey,
+  setSttKey,
   clearBotToken,
   clearOpenrouterKey,
   hasBotToken,
@@ -19,6 +23,7 @@ import {
   type AiProvider,
   type EditableConfig,
   type ModelInfo,
+  type SttProvider,
 } from "../lib/config";
 
 const SAVE_DELAY = 500;
@@ -220,9 +225,85 @@ export function Settings({ onClose }: { onClose(): void }) {
             <p className="hint">O ritual só é enviado com o app aberto (mesmo minimizado).</p>
           </section>
 
+          <section className="settings-group">
+            <div className="switch-row">
+              <div>
+                <h2>Transcrição de áudio</h2>
+                <p className="hint">Entender mensagens de voz enviadas ao bot.</p>
+              </div>
+              <button
+                role="switch"
+                aria-checked={config.voiceEnabled}
+                aria-label="Entender mensagens de voz"
+                className="switch"
+                onClick={() => update({ voiceEnabled: !config.voiceEnabled })}
+              >
+                <span />
+              </button>
+            </div>
+            <Field label="Provedor" hint={STT_HINT[config.sttProvider]}>
+              <select
+                className="input"
+                value={config.sttProvider}
+                onChange={(e) => {
+                  const sttProvider = e.target.value as SttProvider;
+                  update({ sttProvider, sttModel: STT_DEFAULT_MODEL[sttProvider] });
+                }}
+              >
+                <option value="groq">Groq</option>
+                <option value="openai">OpenAI</option>
+                <option value="custom">Personalizado</option>
+              </select>
+            </Field>
+            {config.sttProvider === "custom" && (
+              <Field label="URL base" hint="Endpoint compatível com /audio/transcriptions da OpenAI.">
+                <input
+                  className="input"
+                  value={config.sttBaseUrl}
+                  onChange={(e) => update({ sttBaseUrl: e.target.value.trim() })}
+                  placeholder="http://localhost:8000/v1"
+                />
+              </Field>
+            )}
+            <SecretField
+              label="Chave da API"
+              savedHint="Guardada no Gerenciador de Credenciais do Windows, separada da chave da IA."
+              emptyHint={config.sttProvider === "custom" ? "Opcional para servidores locais." : STT_KEY_HINT[config.sttProvider]}
+              placeholder="gsk_… ou sk-…"
+              has={hasSttKey}
+              set={setSttKey}
+              clear={clearSttKey}
+            />
+            <Field label="Modelo">
+              <input
+                className="input"
+                value={config.sttModel}
+                onChange={(e) => update({ sttModel: e.target.value.trim() })}
+                placeholder={STT_DEFAULT_MODEL[config.sttProvider] || "whisper-1"}
+              />
+            </Field>
+            <Field label="Duração máxima">
+              <select
+                className="input"
+                value={config.voiceMaxSeconds}
+                onChange={(e) => update({ voiceMaxSeconds: Number(e.target.value) })}
+              >
+                {MAX_SECONDS.map((s) => (
+                  <option key={s} value={s}>
+                    {s} s
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <p className="hint">
+              Os áudios enviados ao bot vão para o provedor de transcrição escolhido. Eles não são salvos no seu
+              computador.
+            </p>
+          </section>
+
           <p className="settings-note">
-            Salvo automaticamente em <code>config.json</code>, separado das tarefas. O token do bot e a chave da
-            IA ficam no Gerenciador de Credenciais do Windows, nunca em arquivo.
+            Salvo automaticamente em <code>config.json</code>, separado das tarefas. O token do bot e as chaves da
+            IA e da transcrição ficam no Gerenciador de Credenciais do Windows, nunca em arquivo.
           </p>
         </>
       )}
@@ -306,6 +387,20 @@ const PROVIDER_HINT: Record<AiProvider, string> = {
   openrouter: "Acesso a vários modelos com uma chave. O texto das mensagens vai para o provedor.",
   ollama: "Roda no seu computador. Nada sai da máquina; o Ollama precisa estar aberto.",
 };
+
+const STT_HINT: Record<SttProvider, string> = {
+  groq: "Whisper rápido e com plano gratuito.",
+  openai: "Modelos de transcrição da OpenAI, cobrados por minuto.",
+  custom: "Qualquer servidor compatível com a API de transcrição da OpenAI.",
+};
+
+const STT_KEY_HINT: Record<SttProvider, string> = {
+  groq: "Crie uma chave em console.groq.com/keys e cole aqui.",
+  openai: "Crie uma chave em platform.openai.com/api-keys e cole aqui.",
+  custom: "",
+};
+
+const MAX_SECONDS = [30, 60, 90, 120, 180, 300];
 
 const TEST_MESSAGE = "comprar pão e amanhã ligar pro banco";
 

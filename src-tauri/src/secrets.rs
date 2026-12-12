@@ -3,6 +3,7 @@ use keyring::Entry;
 const SERVICE: &str = "com.confereai.app";
 const BOT_TOKEN: &str = "telegram_bot_token";
 const OPENROUTER_KEY: &str = "openrouter_api_key";
+const STT_KEY: &str = "stt_api_key";
 
 fn entry_for(name: &str) -> Result<Entry, String> {
     Entry::new(SERVICE, name).map_err(|e| e.to_string())
@@ -33,6 +34,10 @@ pub fn bot_token() -> Option<String> {
 
 pub fn openrouter_key() -> Option<String> {
     read(OPENROUTER_KEY)
+}
+
+pub fn stt_key() -> Option<String> {
+    read(STT_KEY)
 }
 
 // Não existe comando que devolva o token ao JavaScript: ele só sai do cofre dentro do Rust.
@@ -74,4 +79,25 @@ pub fn clear_openrouter_key() -> Result<(), String> {
 #[tauri::command]
 pub fn has_openrouter_key() -> bool {
     openrouter_key().is_some()
+}
+
+#[tauri::command]
+pub fn set_stt_key(key: String) -> Result<(), String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("chave vazia".into());
+    }
+    entry_for(STT_KEY)?
+        .set_password(key)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn clear_stt_key() -> Result<(), String> {
+    delete(STT_KEY)
+}
+
+#[tauri::command]
+pub fn has_stt_key() -> bool {
+    stt_key().is_some()
 }

@@ -235,7 +235,7 @@ fn request_body(model: &str, messages: &[ChatMessage], tools: &Value) -> Value {
     body
 }
 
-fn from_reqwest(e: reqwest::Error) -> LlmError {
+pub(crate) fn from_reqwest(e: reqwest::Error) -> LlmError {
     if e.is_timeout() {
         LlmError::Timeout
     } else {
@@ -243,7 +243,11 @@ fn from_reqwest(e: reqwest::Error) -> LlmError {
     }
 }
 
-fn retry_delay(status: u16, attempt: u32, retry_after: Option<&str>) -> Option<Duration> {
+pub(crate) fn retry_delay(
+    status: u16,
+    attempt: u32,
+    retry_after: Option<&str>,
+) -> Option<Duration> {
     let retryable = status == 429 || (500..600).contains(&status);
     if !retryable || attempt >= MAX_ATTEMPTS {
         return None;
@@ -255,7 +259,7 @@ fn retry_delay(status: u16, attempt: u32, retry_after: Option<&str>) -> Option<D
     Some(asked.unwrap_or(backoff))
 }
 
-fn status_error(status: u16, detail: &str) -> LlmError {
+pub(crate) fn status_error(status: u16, detail: &str) -> LlmError {
     match status {
         401 | 403 => LlmError::Auth,
         429 => LlmError::RateLimit,
