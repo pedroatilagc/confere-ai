@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use tokio::sync::oneshot;
 
 use crate::agent::AGENT_EVENT;
 use crate::secrets;
-use crate::stt::{self, Transcriber};
+use crate::stt;
 use crate::voice::{self, Clip};
 
 const API: &str = "https://api.telegram.org";
@@ -171,21 +171,31 @@ async fn handle_message<R: Runtime>(
         c if c.starts_with('/') => return,
         _ => {}
     }
-    let cmds = to_commands(&text);
+    respond_text(app, http, token, &chat, &text).await;
+}
+
+async fn respond_text<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    chat: &str,
+    text: &str,
+) {
+    let cmds = to_commands(text);
     if cmds.is_empty() {
-        send(http, token, &chat, "Só entendo texto e áudio.").await;
+        send(http, token, chat, "Só entendo texto e áudio.").await;
         return;
     }
 
     let reply = if ai_enabled(app) {
-        crate::agent_loop::reply(app, &chat, &text).await
+        crate::agent_loop::reply(app, chat, text).await
     } else {
         match dispatch(app, cmds).await {
             Some(result) => format_reply(&result),
             None => "Não consegui falar com o app. A janela está aberta?".into(),
         }
     };
-    send(http, token, &chat, &reply).await;
+    send(http, token, chat, &reply).await;
 }
 
 async fn handle_voice<R: Runtime>(
@@ -207,22 +217,30 @@ async fn handle_voice<R: Runtime>(
     if step != voice::Step::Fetch {
         return;
     }
-    let reply = match (
-        voice::fetch_clip(&voice::HttpFiles { http, token }, &clip).await,
-        stt::stt_config(app),
-    ) {
-        (Ok(audio), Ok(config)) => {
-            match stt::HttpTranscriber::new(config).transcribe(audio).await {
-                Ok(text) => match stt::clean_transcript(&text) {
-                    Some(text) => format!("🎤 Entendi: {text}"),
-                    None => "Não entendi o áudio. Pode repetir ou mandar por texto?".into(),
-                },
-                Err(_) => "Não consegui transcrever o áudio agora. Pode mandar por texto?".into(),
-            }
-        }
-        _ => "Não consegui transcrever o áudio agora. Pode mandar por texto?".into(),
+    let started = Instant::now();
+    let config = stt::stt_config(app);
+    let files = voice::HttpFiles { http, token };
+    let result = match &config {
+        Ok(c) => voice::voice_text(&files, &stt::HttpTranscriber::new(c.clone()), &clip).await,
+        Err(e) => voice::VoiceText {
+            outcome: Err(voice::VoiceFailure::Transcribe(e.clone())),
+            stt_ms: 0,
+        },
     };
-    send(http, token, chat, &reply).await;
+    match &result.outcome {
+        Ok(text) => {
+            send(http, token, chat, &voice::echo(text)).await;
+            respond_text(app, http, token, chat, text).await;
+        }
+        Err(failure) => send(http, token, chat, failure.reply()).await,
+    }
+    let ts = chrono::Utc::now().timestamp_millis();
+    let log = voice::AudioLog {
+        provider: config.as_ref().ok().map(|c| c.provider.name()),
+        model: config.as_ref().ok().map(|c| c.model.clone()),
+        ..voice::AudioLog::new(&clip, &result, started.elapsed().as_millis() as u64, ts)
+    };
+    crate::agent_loop::log_event(app, ts, &log);
 }
 
 async fn handle_callback<R: Runtime>(
@@ -648,6 +666,20 @@ c",
         assert_eq!(
             format_reply(&json!({ "rejected": [{ "cmd": null }] })),
             "✗  — recusada"
+        );
+    }
+
+    #[test]
+    fn voz_sem_ia_vai_para_o_parser() {
+        let text = crate::voice::fakes::transcribe("Amanhã: comprar pão");
+        assert_eq!(
+            to_commands_on(&text, day()),
+            [json!({ "type": "add_task", "text": "comprar pão", "date": "2027-01-01" })]
+        );
+        let text = crate::voice::fakes::transcribe("ligar pro banco");
+        assert_eq!(
+            to_commands_on(&text, day()),
+            [json!({ "type": "add_task", "text": "ligar pro banco", "date": "2026-12-31" })]
         );
     }
 }
