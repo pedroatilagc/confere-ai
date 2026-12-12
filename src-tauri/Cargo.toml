@@ -1,6 +1,6 @@
 [package]
 name = "confereai"
-version = "1.3.0"
+version = "1.4.0"
 description = "ConfereAí: to-do diária para Windows com bot do Telegram"
 authors = ["pedroatilagc"]
 license = "MIT"

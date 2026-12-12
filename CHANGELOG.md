@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0](https://github.com/pedroatilagc/confere-ai/compare/v1.3.0...v1.4.0) (2026-12-12)
+
+
+### Features
+
+* multi-turn ritual evals and ritual logging ([6145d49](https://github.com/pedroatilagc/confere-ai/commit/6145d49bcf1f6c4907ee81459e4418f1c9c8abd9))
+* nightly ritual (v1.4) ([9f3d1ab](https://github.com/pedroatilagc/confere-ai/commit/9f3d1abdcebbefc85f2dd38146b5b6142decfcb8))
+* nightly ritual scheduler with telegram inline buttons ([463089e](https://github.com/pedroatilagc/confere-ai/commit/463089e5cf2546f04e5f96490fcfc1414c0d4aec))
+* pure ritual summary, send decision and bulk move ([2b049f8](https://github.com/pedroatilagc/confere-ai/commit/2b049f838f6d3f1c29e60a4a5227fe905b28fb68))
+* short-term conversation memory for the ritual ([a2aab93](https://github.com/pedroatilagc/confere-ai/commit/a2aab933c25c2ad6fd645a07ad9b54b47021f492))
+* weekly summary with optional ai ([3b60df8](https://github.com/pedroatilagc/confere-ai/commit/3b60df83be94bfa7e80b69715e7ecde719ec72fd))
+
 ## [1.3.0](https://github.com/pedroatilagc/confere-ai/compare/v1.2.0...v1.3.0) (2026-12-10)
 
 
