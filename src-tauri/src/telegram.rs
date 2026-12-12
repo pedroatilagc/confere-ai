@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 
 use crate::agent::AGENT_EVENT;
 use crate::secrets;
+use crate::voice::{self, Clip};
 
 const API: &str = "https://api.telegram.org";
 const CONFIG_FILE: &str = "config.json";
@@ -62,6 +63,8 @@ struct CallbackMessage {
 struct Message {
     chat: Chat,
     text: Option<String>,
+    voice: Option<Clip>,
+    audio: Option<Clip>,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +149,10 @@ async fn handle_message<R: Runtime>(
         _ => return,
     }
 
+    if let Some(clip) = msg.voice.or(msg.audio) {
+        return handle_voice(app, http, token, &chat, authorized.as_deref(), clip).await;
+    }
+
     let command = text
         .trim()
         .split(['@', ' '])
@@ -165,13 +172,7 @@ async fn handle_message<R: Runtime>(
     }
     let cmds = to_commands(&text);
     if cmds.is_empty() {
-        send(
-            http,
-            token,
-            &chat,
-            "Só entendo mensagens de texto por enquanto.",
-        )
-        .await;
+        send(http, token, &chat, "Só entendo texto e áudio.").await;
         return;
     }
 
@@ -184,6 +185,23 @@ async fn handle_message<R: Runtime>(
         }
     };
     send(http, token, &chat, &reply).await;
+}
+
+async fn handle_voice<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    chat: &str,
+    authorized: Option<&str>,
+    clip: Clip,
+) {
+    let max = config_value(app, "voiceMaxSeconds")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(voice::DEFAULT_MAX_SECONDS);
+    let step = voice::voice_step(authorized, chat, &clip, false, max);
+    if let Some(reply) = voice::step_reply(&step) {
+        send(http, token, chat, &reply).await;
+    }
 }
 
 async fn handle_callback<R: Runtime>(

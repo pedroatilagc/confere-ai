@@ -5,6 +5,7 @@ pub mod llm;
 pub mod ritual;
 mod secrets;
 mod telegram;
+pub mod voice;
 
 use tauri_plugin_autostart::MacosLauncher;
 #[cfg(not(debug_assertions))]
