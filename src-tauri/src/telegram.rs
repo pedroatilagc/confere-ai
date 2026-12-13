@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,6 +11,8 @@ use tokio::sync::oneshot;
 
 use crate::agent::AGENT_EVENT;
 use crate::secrets;
+use crate::stt;
+use crate::voice::{self, Clip};
 
 const API: &str = "https://api.telegram.org";
 const CONFIG_FILE: &str = "config.json";
@@ -62,6 +64,8 @@ struct CallbackMessage {
 struct Message {
     chat: Chat,
     text: Option<String>,
+    voice: Option<Clip>,
+    audio: Option<Clip>,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +150,10 @@ async fn handle_message<R: Runtime>(
         _ => return,
     }
 
+    if let Some(clip) = msg.voice.or(msg.audio) {
+        return handle_voice(app, http, token, &chat, authorized.as_deref(), clip).await;
+    }
+
     let command = text
         .trim()
         .split(['@', ' '])
@@ -163,27 +171,76 @@ async fn handle_message<R: Runtime>(
         c if c.starts_with('/') => return,
         _ => {}
     }
-    let cmds = to_commands(&text);
+    respond_text(app, http, token, &chat, &text).await;
+}
+
+async fn respond_text<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    chat: &str,
+    text: &str,
+) {
+    let cmds = to_commands(text);
     if cmds.is_empty() {
-        send(
-            http,
-            token,
-            &chat,
-            "Só entendo mensagens de texto por enquanto.",
-        )
-        .await;
+        send(http, token, chat, "Só entendo texto e áudio.").await;
         return;
     }
 
     let reply = if ai_enabled(app) {
-        crate::agent_loop::reply(app, &chat, &text).await
+        crate::agent_loop::reply(app, chat, text).await
     } else {
         match dispatch(app, cmds).await {
             Some(result) => format_reply(&result),
             None => "Não consegui falar com o app. A janela está aberta?".into(),
         }
     };
-    send(http, token, &chat, &reply).await;
+    send(http, token, chat, &reply).await;
+}
+
+async fn handle_voice<R: Runtime>(
+    app: &AppHandle<R>,
+    http: &reqwest::Client,
+    token: &str,
+    chat: &str,
+    authorized: Option<&str>,
+    clip: Clip,
+) {
+    let max = config_value(app, "voiceMaxSeconds")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(voice::DEFAULT_MAX_SECONDS);
+    let step = voice::voice_step(authorized, chat, &clip, stt::stt_ready(app), max);
+    if let Some(reply) = voice::step_reply(&step) {
+        send(http, token, chat, &reply).await;
+        return;
+    }
+    if step != voice::Step::Fetch {
+        return;
+    }
+    let started = Instant::now();
+    let config = stt::stt_config(app);
+    let files = voice::HttpFiles { http, token };
+    let result = match &config {
+        Ok(c) => voice::voice_text(&files, &stt::HttpTranscriber::new(c.clone()), &clip).await,
+        Err(e) => voice::VoiceText {
+            outcome: Err(voice::VoiceFailure::Transcribe(e.clone())),
+            stt_ms: 0,
+        },
+    };
+    match &result.outcome {
+        Ok(text) => {
+            send(http, token, chat, &voice::echo(text)).await;
+            respond_text(app, http, token, chat, text).await;
+        }
+        Err(failure) => send(http, token, chat, failure.reply()).await,
+    }
+    let ts = chrono::Utc::now().timestamp_millis();
+    let log = voice::AudioLog {
+        provider: config.as_ref().ok().map(|c| c.provider.name()),
+        model: config.as_ref().ok().map(|c| c.model.clone()),
+        ..voice::AudioLog::new(&clip, &result, started.elapsed().as_millis() as u64, ts)
+    };
+    crate::agent_loop::log_event(app, ts, &log);
 }
 
 async fn handle_callback<R: Runtime>(
@@ -609,6 +666,20 @@ c",
         assert_eq!(
             format_reply(&json!({ "rejected": [{ "cmd": null }] })),
             "✗  — recusada"
+        );
+    }
+
+    #[test]
+    fn voz_sem_ia_vai_para_o_parser() {
+        let text = crate::voice::fakes::transcribe("Amanhã: comprar pão");
+        assert_eq!(
+            to_commands_on(&text, day()),
+            [json!({ "type": "add_task", "text": "comprar pão", "date": "2027-01-01" })]
+        );
+        let text = crate::voice::fakes::transcribe("ligar pro banco");
+        assert_eq!(
+            to_commands_on(&text, day()),
+            [json!({ "type": "add_task", "text": "ligar pro banco", "date": "2026-12-31" })]
         );
     }
 }

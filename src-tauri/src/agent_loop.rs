@@ -854,4 +854,47 @@ mod tests {
         assert_eq!(ts, [now - 1000, now]);
         let _ = fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn voz_com_ia_segue_o_caminho_do_texto() {
+        let text = crate::voice::fakes::transcribe("Comprar pão amanhã.");
+        let model = MockModel::new(vec![
+            Ok(tool_reply(vec![call(
+                "c1",
+                "add_task",
+                r#"{"text":"comprar pão","day":"tomorrow"}"#,
+            )])),
+            Ok(text_reply("Anotei.")),
+        ]);
+        let exec = MockExec::new(vec![]);
+        block_on(run(&model, &exec, &[], &text, day()));
+        assert_eq!(
+            model.last_seen()[1].content.as_deref(),
+            Some("Comprar pão amanhã.")
+        );
+        assert_eq!(
+            exec.received(),
+            [json!({ "type": "add_task", "text": "comprar pão", "date": "2026-12-09" })]
+        );
+    }
+
+    #[test]
+    fn voz_responde_o_ritual() {
+        let text = crate::voice::fakes::transcribe("Só a primeira.");
+        let (model, exec, _) = ritual_turn(
+            vec![
+                Ok(tool_reply(vec![call(
+                    "a",
+                    "move_task",
+                    r#"{"task_id":"t1","day":"tomorrow"}"#,
+                )])),
+                Ok(text_reply("Levei.")),
+            ],
+            &text,
+        );
+        let seen = model.last_seen();
+        assert!(seen[1].content.as_deref().unwrap().contains("1 → id t1"));
+        assert_eq!(seen[2].content.as_deref(), Some("Só a primeira."));
+        assert_eq!(moves(&exec), ["t1→2026-12-09"]);
+    }
 }

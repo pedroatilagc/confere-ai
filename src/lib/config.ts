@@ -2,6 +2,7 @@ import { load, type Store } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
 
 export type AiProvider = "openrouter" | "ollama";
+export type SttProvider = "groq" | "openai" | "custom";
 
 export interface AgentConfig {
   chatId: string | null;
@@ -13,6 +14,11 @@ export interface AgentConfig {
   ritualTime: string;
   weeklySummary: boolean;
   weeklySummaryAi: boolean;
+  voiceEnabled: boolean;
+  sttProvider: SttProvider;
+  sttModel: string;
+  sttBaseUrl: string;
+  voiceMaxSeconds: number;
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -25,6 +31,17 @@ export const DEFAULT_CONFIG: AgentConfig = {
   ritualTime: "21:00",
   weeklySummary: true,
   weeklySummaryAi: false,
+  voiceEnabled: false,
+  sttProvider: "groq",
+  sttModel: "whisper-large-v3-turbo",
+  sttBaseUrl: "",
+  voiceMaxSeconds: 60,
+};
+
+export const STT_DEFAULT_MODEL: Record<SttProvider, string> = {
+  groq: "whisper-large-v3-turbo",
+  openai: "gpt-4o-mini-transcribe",
+  custom: "",
 };
 
 export type EditableConfig = Omit<AgentConfig, "chatId">;
@@ -66,6 +83,10 @@ export const clearBotToken = () => invoke<void>("clear_bot_token");
 export const hasOpenrouterKey = () => invoke<boolean>("has_openrouter_key");
 export const setOpenrouterKey = (key: string) => invoke<void>("set_openrouter_key", { key });
 export const clearOpenrouterKey = () => invoke<void>("clear_openrouter_key");
+
+export const hasSttKey = () => invoke<boolean>("has_stt_key");
+export const setSttKey = (key: string) => invoke<void>("set_stt_key", { key });
+export const clearSttKey = () => invoke<void>("clear_stt_key");
 
 export interface ModelInfo {
   id: string;

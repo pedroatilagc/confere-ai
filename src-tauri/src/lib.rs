@@ -4,7 +4,9 @@ pub mod conversation;
 pub mod llm;
 pub mod ritual;
 mod secrets;
+pub mod stt;
 mod telegram;
+pub mod voice;
 
 use tauri_plugin_autostart::MacosLauncher;
 #[cfg(not(debug_assertions))]
@@ -43,6 +45,9 @@ pub fn run() {
         secrets::set_openrouter_key,
         secrets::clear_openrouter_key,
         secrets::has_openrouter_key,
+        secrets::set_stt_key,
+        secrets::clear_stt_key,
+        secrets::has_stt_key,
         llm::llm_models,
         llm::llm_test,
         ritual::ritual_reschedule,
@@ -57,6 +62,9 @@ pub fn run() {
         secrets::set_openrouter_key,
         secrets::clear_openrouter_key,
         secrets::has_openrouter_key,
+        secrets::set_stt_key,
+        secrets::clear_stt_key,
+        secrets::has_stt_key,
         llm::llm_models,
         llm::llm_test,
         ritual::ritual_reschedule,
