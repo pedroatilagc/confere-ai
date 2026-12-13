@@ -4,6 +4,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { Task } from "../types";
 import { useTasks } from "../state/TaskContext";
 import { useOpenNote } from "../state/noteOpener";
+import { useOpenBoard } from "../state/boardOpener";
 import { ChalkCheckbox, Strike } from "./Chalk";
 import { NoteIcon, TelegramIcon } from "./Icons";
 import { TaskMenu } from "./TaskMenu";
@@ -21,7 +22,8 @@ interface Props {
 const focusEl = (el: Element | null) => (el as HTMLElement | null)?.focus();
 
 export function TaskItem({ task, sortable, extra, completable = true }: Props) {
-  const { edit, setStatus, remove } = useTasks();
+  const { today, edit, setStatus, remove } = useTasks();
+  const openBoard = useOpenBoard();
   const openNote = useOpenNote();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task.text);
@@ -178,7 +180,13 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
       )}
       <div className="task-actions">
         {extra}
-        <TaskMenu hasNote={!!task.note} onNotes={() => openNote(task)} onAddSubtask={openAdd} onDelete={requestDelete} />
+        <TaskMenu
+          hasNote={!!task.note}
+          onNotes={() => openNote(task)}
+          onAddSubtask={openAdd}
+          onBoard={subCount > 0 && task.date === today ? () => openBoard(task) : undefined}
+          onDelete={requestDelete}
+        />
       </div>
       {open && (
         <Subtasks

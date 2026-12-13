@@ -4,10 +4,11 @@ interface Props {
   hasNote: boolean;
   onNotes(): void;
   onAddSubtask(): void;
+  onBoard?(): void;
   onDelete(): void;
 }
 
-export function TaskMenu({ hasNote, onNotes, onAddSubtask, onDelete }: Props) {
+export function TaskMenu({ hasNote, onNotes, onAddSubtask, onBoard, onDelete }: Props) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -65,6 +66,11 @@ export function TaskMenu({ hasNote, onNotes, onAddSubtask, onDelete }: Props) {
           <button role="menuitem" tabIndex={-1} onClick={() => pick(onAddSubtask)}>
             Adicionar subtarefa
           </button>
+          {onBoard && (
+            <button role="menuitem" tabIndex={-1} onClick={() => pick(onBoard)}>
+              Ver como quadro
+            </button>
+          )}
           <button role="menuitem" tabIndex={-1} onClick={() => pick(onDelete)}>
             Apagar
           </button>

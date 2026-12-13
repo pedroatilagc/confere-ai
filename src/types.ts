@@ -15,6 +15,7 @@ export interface Subtask {
   id: string;
   text: string;
   done: boolean;
+  doing?: true;
   order: number;
 }
 

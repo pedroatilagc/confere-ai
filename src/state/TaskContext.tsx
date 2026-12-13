@@ -22,6 +22,7 @@ interface TaskApi {
   addSubtask(taskId: string, text: string): void;
   editSubtask(taskId: string, subId: string, text: string): void;
   toggleSubtask(taskId: string, subId: string): void;
+  setSubtaskStatus(taskId: string, subId: string, status: Status): void;
   removeSubtask(taskId: string, subId: string): void;
   reorderSubtasks(taskId: string, ids: string[]): void;
   applyAgent(cmds: unknown): Pick<domain.ApplyResult, "applied" | "rejected">;
@@ -69,6 +70,8 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     addSubtask: (taskId, text) => change((ts) => domain.addSubtask(ts, taskId, text)),
     editSubtask: (taskId, subId, text) => change((ts) => domain.editSubtask(ts, taskId, subId, text)),
     toggleSubtask: (taskId, subId) => change((ts) => domain.toggleSubtask(ts, taskId, subId, today)),
+    setSubtaskStatus: (taskId, subId, status) =>
+      change((ts) => domain.setSubtaskStatus(ts, taskId, subId, status, today)),
     removeSubtask: (taskId, subId) => change((ts) => domain.removeSubtask(ts, taskId, subId, today)),
     reorderSubtasks: (taskId, ids) => change((ts) => domain.reorderSubtasks(ts, taskId, ids)),
     applyAgent: (cmds) => {
