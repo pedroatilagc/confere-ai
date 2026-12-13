@@ -8,12 +8,15 @@ import {
   addTask,
   applyCommands,
   editSubtask,
+  moveTo,
   moveToToday,
   removeSubtask,
   removeTask,
   reorderSubtasks,
   setNote,
   setStatus,
+  setSubtaskStatus,
+  stepStatus,
   subtaskProgress,
   toggleSubtask,
 } from "./tasks";
@@ -265,6 +268,90 @@ describe("subtarefas: regras de status", () => {
 
   it("9. apagar a mãe leva as subtarefas", () => {
     expect(removeTask([withSubs({}, [false])], "x")).toEqual([]);
+  });
+});
+
+describe("subtarefas: passo em andamento", () => {
+  const start = (t: Task, id = "s1") => setSubtaskStatus([t], "x", id, "doing", TODAY, NOW)[0];
+  const statuses = (t: Task) => t.subtasks?.map(stepStatus);
+
+  it("lê o status de passos salvos antes do campo doing", () => {
+    expect(statuses(withSubs({}, [true, false]))).toEqual(["done", "todo"]);
+  });
+
+  it("começar um passo leva a mãe de a fazer para fazendo", () => {
+    const t = start(withSubs({}, [false, false]));
+    expect(t.status).toBe("doing");
+    expect(statuses(t)).toEqual(["doing", "todo"]);
+  });
+
+  it("concluir um passo em andamento remove o doing", () => {
+    const [t] = setSubtaskStatus([start(withSubs({}, [false, false]))], "x", "s1", "done", TODAY, NOW);
+    expect(t.subtasks?.[0]).toEqual({ id: "s1", text: "passo 1", done: true, order: 1 });
+  });
+
+  it("marcar pelo checkbox conclui o passo em andamento", () => {
+    const [t] = toggleSubtask([start(withSubs({}, [false, false]))], "x", "s1", TODAY, NOW);
+    expect(statuses(t)).toEqual(["done", "todo"]);
+  });
+
+  it("devolver o passo para a fazer não muda a mãe", () => {
+    const [t] = setSubtaskStatus([start(withSubs({}, [false, false]))], "x", "s1", "todo", TODAY, NOW);
+    expect(t.status).toBe("doing");
+    expect(statuses(t)).toEqual(["todo", "todo"]);
+  });
+
+  it("concluir o último passo conclui a mãe", () => {
+    const [t] = setSubtaskStatus([start(withSubs({}, [true, false]), "s2")], "x", "s2", "done", TODAY, NOW);
+    expect(t).toMatchObject({ status: "done", completedAt: NOW });
+  });
+
+  it.each(["todo", "doing"] as const)("tirar um passo de feito (→ %s) reabre a mãe", (status) => {
+    const before = withSubs({ status: "done", completedAt: NOW }, [true, true]);
+    const [t] = setSubtaskStatus([before], "x", "s1", status, TODAY, NOW);
+    expect(t.status).toBe("doing");
+    expect(t.completedAt).toBeUndefined();
+    expect(statuses(t)).toEqual([status, "done"]);
+  });
+
+  it("repetir o mesmo status não regrava completedAt", () => {
+    const before = withSubs({ status: "done", completedAt: "2026-11-28T08:00:00.000Z" }, [true]);
+    expect(setSubtaskStatus([before], "x", "s1", "done", TODAY, NOW)).toEqual([before]);
+  });
+
+  it("ignora passo inexistente e tarefa de amanhã", () => {
+    const today = [withSubs({}, [false])];
+    const tomorrow = [withSubs({ date: TOMORROW }, [false])];
+    expect(setSubtaskStatus(today, "x", "nao-existe", "doing", TODAY, NOW)).toEqual(today);
+    expect(setSubtaskStatus(tomorrow, "x", "s1", "doing", TODAY, NOW)).toEqual(tomorrow);
+  });
+
+  it("concluir a mãe conclui o passo em andamento", () => {
+    const [t] = setStatus([start(withSubs({}, [false, false]))], "x", "done", TODAY, NOW);
+    expect(statuses(t)).toEqual(["done", "done"]);
+    expect(t.subtasks?.some((s) => "doing" in s)).toBe(false);
+  });
+
+  it("devolver a mãe para a fazer pausa os passos em andamento", () => {
+    const [t] = setStatus([start(withSubs({}, [false, true]))], "x", "todo", TODAY, NOW);
+    expect(statuses(t)).toEqual(["todo", "done"]);
+  });
+
+  it("adiar para amanhã pausa os passos em andamento e mantém os feitos", () => {
+    const [t] = moveTo([start(withSubs({}, [false, true]))], "x", TOMORROW, TODAY);
+    expect(t.status).toBe("todo");
+    expect(statuses(t)).toEqual(["todo", "done"]);
+  });
+
+  it("trazer para hoje mantém o passo em andamento", () => {
+    const late = start(withSubs({ date: "2026-11-25" }, [false, true]));
+    expect(statuses(moveToToday([late], "x", TODAY)[0])).toEqual(["doing", "done"]);
+  });
+
+  it("editar e reordenar preservam o passo em andamento", () => {
+    let tasks = editSubtask([start(withSubs({}, [false, false]))], "x", "s1", "novo");
+    tasks = reorderSubtasks(tasks, "x", ["s2", "s1"]);
+    expect(tasks[0].subtasks?.[1]).toMatchObject({ id: "s1", text: "novo", doing: true });
   });
 });
 

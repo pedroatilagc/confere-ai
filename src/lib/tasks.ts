@@ -43,10 +43,9 @@ export const setStatus = (tasks: Task[], id: string, status: Status, today: stri
   tasks.map((t) => {
     if (t.id !== id || t.date > today) return t;
     const next: Task = { ...t, status, completedAt: status === "done" ? now : undefined };
-    if (t.subtasks && status === "done") return withSubtasks(next, t.subtasks.map((s) => ({ ...s, done: true })));
-    if (t.subtasks && t.status === "done" && status !== "done")
-      return withSubtasks(next, t.subtasks.map((s) => ({ ...s, done: false })));
-    return next;
+    if (t.subtasks && status === "done") return withSubtasks(next, t.subtasks.map((s) => withStep(s, "done")));
+    if (t.subtasks && t.status === "done") return withSubtasks(next, t.subtasks.map((s) => withStep(s, "todo")));
+    return status === "todo" ? pauseSteps(next) : next;
   });
 
 export const removeTask = (tasks: Task[], id: string): Task[] => tasks.filter((t) => t.id !== id);
@@ -61,7 +60,8 @@ export const moveTo = (tasks: Task[], id: string, date: string, today: string): 
   tasks.map((t) => {
     if (t.id !== id) return t;
     const moved = relocate(t, date, nextOrder(tasks, date));
-    return date > today && moved.status === "doing" ? { ...moved, status: "todo" } : moved;
+    if (date <= today) return moved;
+    return pauseSteps(moved.status === "doing" ? { ...moved, status: "todo" } : moved);
   });
 
 export const reorder = (tasks: Task[], ids: string[]): Task[] =>
@@ -83,6 +83,18 @@ function withSubtasks(task: Task, list: Subtask[]): Task {
   return list.length ? { ...rest, subtasks: list } : rest;
 }
 
+export const stepStatus = (s: Subtask): Status => (s.done ? "done" : s.doing ? "doing" : "todo");
+
+function withStep(sub: Subtask, status: Status): Subtask {
+  const { doing: _old, ...rest } = sub;
+  return { ...rest, done: status === "done", ...(status === "doing" ? { doing: true } : {}) };
+}
+
+const pauseSteps = (task: Task): Task =>
+  task.subtasks?.some((s) => s.doing)
+    ? withSubtasks(task, task.subtasks.map((s) => (s.doing ? withStep(s, "todo") : s)))
+    : task;
+
 const updateTask = (tasks: Task[], id: string, fn: (t: Task) => Task): Task[] =>
   tasks.map((t) => (t.id === id ? fn(t) : t));
 
@@ -101,16 +113,28 @@ export const editSubtask = (tasks: Task[], taskId: string, subId: string, text: 
     t.subtasks ? withSubtasks(t, t.subtasks.map((s) => (s.id === subId ? { ...s, text } : s))) : t,
   );
 
-export function toggleSubtask(tasks: Task[], taskId: string, subId: string, today: string, now = nowIso()): Task[] {
+export function setSubtaskStatus(
+  tasks: Task[],
+  taskId: string,
+  subId: string,
+  status: Status,
+  today: string,
+  now = nowIso(),
+): Task[] {
   return updateTask(tasks, taskId, (t) => {
-    if (t.date > today || !t.subtasks?.some((s) => s.id === subId)) return t;
-    const list = t.subtasks.map((s) => (s.id === subId ? { ...s, done: !s.done } : s));
+    const current = t.subtasks?.find((s) => s.id === subId);
+    if (!t.subtasks || !current || t.date > today || stepStatus(current) === status) return t;
+    const list = t.subtasks.map((s) => (s.id === subId ? withStep(s, status) : s));
     const next = withSubtasks(t, list);
-    const toggled = list.find((s) => s.id === subId)!;
-    if (toggled.done && list.every((s) => s.done)) return { ...next, status: "done", completedAt: now };
-    if (!toggled.done && t.status === "done") return { ...next, status: "doing", completedAt: undefined };
+    if (list.every((s) => s.done)) return { ...next, status: "done", completedAt: now };
+    if (t.status === "done" || status === "doing") return { ...next, status: "doing", completedAt: undefined };
     return next;
   });
+}
+
+export function toggleSubtask(tasks: Task[], taskId: string, subId: string, today: string, now = nowIso()): Task[] {
+  const sub = tasks.find((t) => t.id === taskId)?.subtasks?.find((s) => s.id === subId);
+  return sub ? setSubtaskStatus(tasks, taskId, subId, sub.done ? "todo" : "done", today, now) : tasks;
 }
 
 export function removeSubtask(tasks: Task[], taskId: string, subId: string, today: string, now = nowIso()): Task[] {
