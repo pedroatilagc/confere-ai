@@ -215,7 +215,7 @@ kbd {
 .task.done .task-text { color: var(--ink-3); }
 .task-edit { flex: 1; min-width: 0; }
 
-.task.doing .task-text::before {
+.task.doing > .task-text::before {
   content: "";
   display: inline-block;
   width: 6px;
@@ -268,6 +268,16 @@ kbd {
 .subtask .check, .subtask .check-placeholder { width: 16px; height: 16px; }
 .subtask.done .task-text { color: var(--ink-3); }
 .subtask .task-edit { font-size: 14px; }
+.subtask.doing .task-text::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 8px 2px 2px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px rgba(247, 220, 158, 0.15);
+}
 
 .sub-remove {
   margin-left: auto;
@@ -334,6 +344,7 @@ kbd {
   flex-direction: column;
 }
 .menu button {
+  white-space: nowrap;
   text-align: left;
   font-size: 13px;
   padding: 7px 10px;
@@ -461,6 +472,56 @@ kbd {
 .col-done .task-text { color: var(--ink-3); }
 .col-done .card { opacity: 0.6; transition: opacity 150ms var(--ease), border-color 150ms; }
 .col-done .card:hover, .col-done .card.dragging { opacity: 1; }
+.card:has(.card-steps) { display: flex; align-items: flex-start; gap: 8px; }
+.card:has(.card-steps) .task-text { flex: 1; }
+.card-steps {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: background 150ms, color 150ms;
+}
+.card-steps:hover { background: var(--ink); color: var(--bg); }
+
+.board-header > div:first-child { min-width: 0; }
+.board-header .segmented { flex: none; }
+.board-header .title { position: relative; font-size: 34px; line-height: 1.1; overflow-wrap: anywhere; }
+.board-header .title.done { color: var(--ink-3); }
+.board-back {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  transition: color 150ms;
+}
+.board-back:hover { color: var(--ink); }
+
+.step-card { display: flex; align-items: flex-start; gap: 8px; outline: none; }
+.step-card .task-text { flex: 1; }
+.step-card:focus-visible { border-color: var(--ink-2); }
+.step-card:hover .sub-remove, .step-card:focus-visible .sub-remove { opacity: 1; }
+.step-card.dragging .sub-remove { opacity: 0; }
+.step-card.editing { border-color: rgba(247, 220, 158, 0.3); cursor: text; }
+.step-board .col-done .card { opacity: 1; }
+.step-board .col-done .task-text { color: rgba(247, 220, 158, 0.5); }
+.step-edit {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  user-select: text;
+}
 
 .history-day { padding: 14px 0; border-top: 1px solid var(--line); }
 .history-head { display: flex; align-items: center; gap: 20px; }

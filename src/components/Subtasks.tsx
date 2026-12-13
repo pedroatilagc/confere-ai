@@ -188,7 +188,7 @@ function SubtaskItem({ taskId, sub, completable, onMove, items }: ItemProps) {
     }
   };
 
-  const cls = ["subtask", done && "done", isDragging && "dragging"].filter(Boolean).join(" ");
+  const cls = ["subtask", done && "done", sub.doing && "doing", isDragging && "dragging"].filter(Boolean).join(" ");
 
   return (
     <li

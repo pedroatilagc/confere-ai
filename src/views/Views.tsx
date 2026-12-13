@@ -2,21 +2,26 @@ import { SubCount } from "../components/SubCount";
 import type { Mode, Task } from "../types";
 import { tasksOn, useTasks } from "../state/TaskContext";
 import { addDays, formatDay } from "../lib/dates";
+import { subtaskProgress } from "../lib/tasks";
 import { TaskList } from "../components/TaskList";
 import { Kanban } from "../components/Kanban";
+import { StepBoard } from "../components/StepBoard";
 import { Strike } from "../components/Chalk";
 import { NotesSheet } from "./NotesSheet";
 
 function Progress({ tasks }: { tasks: Task[] }) {
   if (tasks.length === 0) return null;
-  const done = tasks.filter((t) => t.status === "done").length;
+  return <ProgressBar done={tasks.filter((t) => t.status === "done").length} total={tasks.length} />;
+}
+
+function ProgressBar({ done, total }: { done: number; total: number }) {
   return (
     <div className="progress">
       <div className="progress-bar">
-        <span style={{ width: `${(done / tasks.length) * 100}%` }} />
+        <span style={{ width: `${(done / total) * 100}%` }} />
       </div>
       <span className="progress-label">
-        {done}/{tasks.length}
+        {done}/{total}
       </span>
     </div>
   );
@@ -44,21 +49,54 @@ interface TodayProps {
   mode: Mode;
   onMode(m: Mode): void;
   focusId?: string;
+  boardId?: string;
+  onCloseBoard(): void;
 }
 
-export function Today({ mode, onMode, focusId }: TodayProps) {
+function ModeSwitch({ mode, onMode }: Pick<TodayProps, "mode" | "onMode">) {
+  return (
+    <div className="segmented" role="tablist">
+      {MODES.map((m) => (
+        <button key={m.id} className={mode === m.id ? "active" : ""} onClick={() => onMode(m.id)}>
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Today({ mode, onMode, focusId, boardId, onCloseBoard }: TodayProps) {
   const { tasks, today } = useTasks();
   const list = tasksOn(tasks, today);
+  const board = mode === "kanban" ? list.find((t) => t.id === boardId) : undefined;
+
+  if (board) {
+    const progress = subtaskProgress(board);
+    const done = board.status === "done";
+    return (
+      <>
+        <header className="header board-header">
+          <div>
+            <button className="board-back" title="Voltar (Esc)" onClick={onCloseBoard}>
+              ‹ Quadro do dia
+            </button>
+            <h1 className={done ? "title done" : "title"}>
+              {board.text}
+              {done && <Strike seed={board.id} />}
+            </h1>
+          </div>
+          <ModeSwitch mode={mode} onMode={onMode} />
+        </header>
+        {progress && <ProgressBar {...progress} />}
+        <StepBoard task={board} onClose={onCloseBoard} />
+      </>
+    );
+  }
+
   return (
     <>
       <Header eyebrow="Hoje" title={formatDay(today)}>
-        <div className="segmented" role="tablist">
-          {MODES.map((m) => (
-            <button key={m.id} className={mode === m.id ? "active" : ""} onClick={() => onMode(m.id)}>
-              {m.label}
-            </button>
-          ))}
-        </div>
+        <ModeSwitch mode={mode} onMode={onMode} />
       </Header>
       <Progress tasks={list} />
       {mode === "list" && <TaskList tasks={list} date={today} />}
