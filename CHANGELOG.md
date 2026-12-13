@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.5.0](https://github.com/pedroatilagc/confere-ai/compare/v1.4.0...v1.5.0) (2026-12-13)
+
+
+### Features
+
+* openai-compatible speech-to-text client and settings ([b59eee8](https://github.com/pedroatilagc/confere-ai/commit/b59eee85b211b5e3af54857eecbca58ef8f3e825))
+* receive telegram voice messages in memory ([d2b9944](https://github.com/pedroatilagc/confere-ai/commit/d2b9944cc86136f409f72f6fc6e04d471eed9794))
+* voice messages (v1.5) ([ef536de](https://github.com/pedroatilagc/confere-ai/commit/ef536dea65f7bf8a531fb04504a4c8003dc06e5a))
+* voice messages through the agent pipeline ([c2c21b4](https://github.com/pedroatilagc/confere-ai/commit/c2c21b4acfeedd1dc50b17bf8ac62ea1fd4d4901))
+
 ## [1.4.0](https://github.com/pedroatilagc/confere-ai/compare/v1.3.0...v1.4.0) (2026-12-12)
 
 
