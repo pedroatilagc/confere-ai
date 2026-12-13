@@ -19,9 +19,9 @@ export function useAgentInbox() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
-    listen<{ id: number | null; cmds: unknown }>(AGENT_EVENT, (e) => {
-      const { id, cmds } = e.payload;
-      const result = applyRef.current(cmds);
+    listen<{ id: number | null; cmds: unknown; source?: unknown }>(AGENT_EVENT, async (e) => {
+      const { id, cmds, source } = e.payload;
+      const result = await applyRef.current(cmds, source === "mcp" ? "mcp" : "telegram");
       if (id !== null) invoke("agent_result", { id, result }).catch(console.error);
     }).then((fn) => {
       if (cancelled) fn();

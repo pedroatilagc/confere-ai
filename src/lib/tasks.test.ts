@@ -482,3 +482,74 @@ describe("contagem de adiamentos", () => {
     expect(tasks[0].postponed).toBeUndefined();
   });
 });
+
+describe("applyCommands: status, ids e origem", () => {
+  const OLD = "2026-11-28T08:00:00.000Z";
+  const taskTo = (status: unknown, taskId = "x") => ({ type: "set_task_status", taskId, status });
+  const stepTo = (status: unknown, subtaskId = "s1") => ({ type: "set_subtask_status", taskId: "x", subtaskId, status });
+
+  it("set_task_status coloca em andamento, conclui com os passos e reabre", () => {
+    const doing = applyCommands([withSubs({}, [false, true])], [taskTo("doing")], TODAY).tasks;
+    expect(doing[0].status).toBe("doing");
+    const done = applyCommands(doing, [taskTo("done")], TODAY).tasks;
+    expect(done[0].status).toBe("done");
+    expect(done[0].completedAt).toBeDefined();
+    expect(done[0].subtasks?.map(stepStatus)).toEqual(["done", "done"]);
+    const open = applyCommands(done, [taskTo("todo")], TODAY).tasks;
+    expect(open[0].completedAt).toBeUndefined();
+    expect(open[0].subtasks?.map(stepStatus)).toEqual(["todo", "todo"]);
+  });
+
+  it("set_subtask_status segue as regras do quadro de passos", () => {
+    const r = applyCommands([withSubs({}, [false, false])], [stepTo("doing")], TODAY);
+    expect(r.tasks[0].status).toBe("doing");
+    expect(r.tasks[0].subtasks?.map(stepStatus)).toEqual(["doing", "todo"]);
+    const end = applyCommands(r.tasks, [stepTo("done"), stepTo("done", "s2")], TODAY);
+    expect(end.tasks[0].status).toBe("done");
+  });
+
+  it("repetir o status atual conta como aplicado e não muda nada", () => {
+    const before = [withSubs({ status: "done", completedAt: OLD }, [true])];
+    const r = applyCommands(before, [taskTo("done"), stepTo("done")], TODAY);
+    expect(r.rejected).toEqual([]);
+    expect(r.applied).toHaveLength(2);
+    expect(r.tasks).toEqual(before);
+  });
+
+  it.each([
+    [[task({})], taskTo("doing", "nada"), "tarefa não encontrada"],
+    [[task({})], taskTo("feito"), "status precisa ser todo, doing ou done"],
+    [[task({})], taskTo(undefined), "status precisa ser todo, doing ou done"],
+    [[task({ date: TOMORROW })], taskTo("doing"), "tarefa de amanhã não pode mudar de status"],
+    [[withSubs({}, [false])], stepTo("doing", "s9"), "subtarefa não encontrada"],
+    [[withSubs({}, [false])], stepTo("x"), "status precisa ser todo, doing ou done"],
+    [[withSubs({ date: TOMORROW }, [false])], stepTo("done"), "tarefa de amanhã não pode mudar de status"],
+  ])("recusa status %#: %j", (tasks, cmd, reason) => {
+    const r = applyCommands(tasks, [cmd], TODAY);
+    expect(r.applied).toEqual([]);
+    expect(r.tasks).toEqual(tasks);
+    expect(r.rejected).toEqual([{ cmd, reason }]);
+  });
+
+  it("devolve os ids criados, na ordem", () => {
+    const created = applyCommands([], [{ type: "add_task", text: "viagem", date: TODAY }], TODAY);
+    const { taskId } = created.applied[0];
+    expect(taskId).toBe(created.tasks[0].id);
+    const cmds = ["a", "b", "c"].map((text) => ({ type: "add_subtask", taskId, text }));
+    const r = applyCommands(created.tasks, cmds, TODAY);
+    expect(r.applied.map((c) => c.subtaskId)).toEqual(r.tasks[0].subtasks?.map((s) => s.id));
+    expect(r.tasks[0].subtasks?.map((s) => s.text)).toEqual(["a", "b", "c"]);
+  });
+
+  it("um id enviado em add_task não é usado", () => {
+    const r = applyCommands([task({})], [{ type: "add_task", text: "a", date: TODAY, taskId: "x" }], TODAY);
+    expect(r.applied[0].taskId).not.toBe("x");
+    expect(new Set(r.tasks.map((t) => t.id)).size).toBe(2);
+  });
+
+  it("grava a origem recebida", () => {
+    const add = [{ type: "add_task", text: "a", date: TODAY }];
+    expect(applyCommands([], add, TODAY, "mcp").tasks[0].source).toBe("mcp");
+    expect(applyCommands([], add, TODAY).tasks[0].source).toBe("telegram");
+  });
+});

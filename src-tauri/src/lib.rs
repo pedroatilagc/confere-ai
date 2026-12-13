@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod agent_loop;
+mod commands;
 pub mod conversation;
 pub mod llm;
 pub mod ritual;
@@ -8,6 +9,7 @@ pub mod stt;
 mod telegram;
 pub mod voice;
 
+use tauri::Manager;
 use tauri_plugin_autostart::MacosLauncher;
 #[cfg(not(debug_assertions))]
 use tauri_plugin_autostart::ManagerExt;
@@ -30,6 +32,7 @@ pub fn run() {
                     let _ = autostart.enable();
                 }
             }
+            app.manage(commands::Pending::default());
             telegram::spawn_poller(app.handle().clone());
             ritual::spawn_scheduler(app.handle().clone());
             Ok(())
@@ -38,7 +41,7 @@ pub fn run() {
     #[cfg(debug_assertions)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         agent::debug_inject,
-        telegram::agent_result,
+        commands::agent_result,
         secrets::set_bot_token,
         secrets::clear_bot_token,
         secrets::has_bot_token,
@@ -55,7 +58,7 @@ pub fn run() {
     ]);
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        telegram::agent_result,
+        commands::agent_result,
         secrets::set_bot_token,
         secrets::clear_bot_token,
         secrets::has_bot_token,

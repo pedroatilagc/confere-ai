@@ -1,15 +1,11 @@
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_store::StoreExt;
-use tokio::sync::oneshot;
 
-use crate::agent::AGENT_EVENT;
+use crate::commands::{TELEGRAM, all_tasks, dispatch};
 use crate::secrets;
 use crate::stt;
 use crate::voice::{self, Clip};
@@ -18,20 +14,6 @@ const API: &str = "https://api.telegram.org";
 const CONFIG_FILE: &str = "config.json";
 const CONFIG_EVENT: &str = "agent://config";
 const POLL_TIMEOUT: u64 = 30;
-const RESULT_TIMEOUT: Duration = Duration::from_secs(10);
-
-#[derive(Default)]
-pub struct Pending {
-    next: AtomicU64,
-    waiting: Mutex<HashMap<u64, oneshot::Sender<Value>>>,
-}
-
-#[tauri::command]
-pub fn agent_result(state: tauri::State<'_, Pending>, id: u64, result: Value) {
-    if let Some(tx) = state.waiting.lock().unwrap().remove(&id) {
-        let _ = tx.send(result);
-    }
-}
 
 #[derive(Deserialize)]
 struct Resp<T> {
@@ -74,7 +56,6 @@ struct Chat {
 }
 
 pub fn spawn_poller<R: Runtime>(app: AppHandle<R>) {
-    app.manage(Pending::default());
     app.manage(crate::conversation::Conversations::default());
     tauri::async_runtime::spawn(async move {
         let http = reqwest::Client::builder()
@@ -190,7 +171,7 @@ async fn respond_text<R: Runtime>(
     let reply = if ai_enabled(app) {
         crate::agent_loop::reply(app, chat, text).await
     } else {
-        match dispatch(app, cmds).await {
+        match dispatch(app, cmds, TELEGRAM).await {
             Some(result) => format_reply(&result),
             None => "Não consegui falar com o app. A janela está aberta?".into(),
         }
@@ -265,14 +246,6 @@ async fn handle_callback<R: Runtime>(
         return;
     }
     crate::ritual::on_button(app, http, token, &chat, message.message_id, &data).await;
-}
-
-pub(crate) fn all_tasks<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
-    app.store("tasks.json")
-        .ok()
-        .and_then(|s| s.get("tasks"))
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
 }
 
 fn list_day<R: Runtime>(app: &AppHandle<R>, offset: u64) -> String {
@@ -351,26 +324,6 @@ fn to_commands_on(text: &str, today: chrono::NaiveDate) -> Vec<Value> {
             })
         })
         .collect()
-}
-
-// As regras ficam no TypeScript (applyCommands). O Rust emite o evento e espera o resultado
-// do React num canal oneshot para poder responder no Telegram.
-pub(crate) async fn dispatch<R: Runtime>(app: &AppHandle<R>, cmds: Vec<Value>) -> Option<Value> {
-    let pending = app.state::<Pending>();
-    let id = pending.next.fetch_add(1, Ordering::Relaxed);
-    let (tx, rx) = oneshot::channel();
-    pending.waiting.lock().unwrap().insert(id, tx);
-
-    if app
-        .emit(AGENT_EVENT, json!({ "id": id, "cmds": cmds }))
-        .is_err()
-    {
-        pending.waiting.lock().unwrap().remove(&id);
-        return None;
-    }
-    let result = tokio::time::timeout(RESULT_TIMEOUT, rx).await.ok()?.ok();
-    pending.waiting.lock().unwrap().remove(&id);
-    result
 }
 
 pub(crate) fn format_reply(result: &Value) -> String {

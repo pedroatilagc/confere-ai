@@ -16,6 +16,16 @@ export function TelegramIcon() {
   );
 }
 
+export function AssistantIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M5.5 2v3M10.5 2v3" />
+      <path d="M3.5 5h9v2.5a4.5 4.5 0 0 1-9 0z" />
+      <path d="M8 12v2.5" />
+    </svg>
+  );
+}
+
 export function HighlighterIcon() {
   return (
     <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round">

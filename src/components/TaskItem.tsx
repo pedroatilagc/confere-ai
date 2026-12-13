@@ -6,7 +6,7 @@ import { useTasks } from "../state/TaskContext";
 import { useOpenNote } from "../state/noteOpener";
 import { useOpenBoard } from "../state/boardOpener";
 import { ChalkCheckbox, Strike } from "./Chalk";
-import { NoteIcon, TelegramIcon } from "./Icons";
+import { AssistantIcon, NoteIcon, TelegramIcon } from "./Icons";
 import { TaskMenu } from "./TaskMenu";
 import { ConfirmPopover } from "./ConfirmPopover";
 import { MAX_TASK_TEXT, subtaskProgress } from "../lib/tasks";
@@ -156,6 +156,11 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
       {task.source === "telegram" && !editing && (
         <span className="source-mark" title="Veio do Telegram" aria-label="Veio do Telegram">
           <TelegramIcon />
+        </span>
+      )}
+      {task.source === "mcp" && !editing && (
+        <span className="source-mark" title="Veio de um assistente (MCP)" aria-label="Veio de um assistente (MCP)">
+          <AssistantIcon />
         </span>
       )}
       {task.note && !editing && (
