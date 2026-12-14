@@ -20,6 +20,7 @@ describe("agentInfo", () => {
   it.each([
     ["claude-code", "claude", "Veio do Claude Code"],
     ["claude-ai", "claude", "Veio do Claude Desktop"],
+    ["local-agent-mode-confereai", "claude", "Veio do Claude Desktop"],
     ["codex-mcp-client", "codex", "Veio do Codex"],
     ["lm-studio", "other", "Veio do lm-studio"],
     [undefined, "other", "Veio de um assistente (MCP)"],
