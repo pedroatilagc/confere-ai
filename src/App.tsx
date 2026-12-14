@@ -103,7 +103,7 @@ export default function App() {
   }, []);
 
   const pageClass =
-    view === "today" && mode === "kanban" ? "page wide" : view === "today" && mode === "notes" ? "page notes" : "page";
+    view === "settings" || (view === "today" && mode === "kanban") ? "page wide" : view === "today" && mode === "notes" ? "page notes" : "page";
   const overlayTask = tasks.find((t) => t.id === overlayId);
 
   return (

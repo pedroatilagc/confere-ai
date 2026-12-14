@@ -8,8 +8,8 @@ O acesso vem **desligado**.
 
 ## Como conectar
 
-1. Abra o ConfereAí, vá em **Configurações → Agentes de IA (MCP)** e ligue a opção.
-2. Copie o bloco do seu assistente. O caminho do executável já vem preenchido.
+1. Abra o ConfereAí, vá em **Configurações → Assistentes** e ligue a opção.
+2. Clique em **Copiar** ao lado do seu assistente. Para conferir o texto antes, clique em **Ver**. O caminho do executável já vem preenchido.
 
 ### Claude Code
 
@@ -91,7 +91,7 @@ Como o app é o único que grava as tarefas, dois processos nunca disputam o mes
 | Mensagem ou sintoma | O que fazer |
 |---|---|
 | "O ConfereAí não está aberto" | Abra o app. Ele pode ficar na bandeja, mas precisa estar rodando |
-| "O acesso MCP está desligado" | Ligue em **Configurações → Agentes de IA (MCP)** |
+| "O acesso MCP está desligado" | Ligue em **Configurações → Assistentes** |
 | "Está em modo somente leitura" | Desligue **Somente leitura** para permitir mudanças |
 | "O ConfereAí não respondeu" | A mudança pode ter sido aplicada. Confira a lista antes de repetir |
 | O assistente perdeu a conexão depois de uma atualização | O instalador pode encerrar o processo `--mcp`. Reconecte em `/mcp` ou reinicie o assistente |
