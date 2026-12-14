@@ -6,11 +6,24 @@ import { useTasks } from "../state/TaskContext";
 import { useOpenNote } from "../state/noteOpener";
 import { useOpenBoard } from "../state/boardOpener";
 import { ChalkCheckbox, Strike } from "./Chalk";
-import { AssistantIcon, NoteIcon, TelegramIcon } from "./Icons";
+import { AssistantIcon, ClaudeIcon, CodexIcon, NoteIcon, TelegramIcon } from "./Icons";
 import { TaskMenu } from "./TaskMenu";
 import { ConfirmPopover } from "./ConfirmPopover";
 import { MAX_TASK_TEXT, subtaskProgress } from "../lib/tasks";
 import { Subtasks } from "./Subtasks";
+import { agentInfo } from "../lib/agents";
+
+const AGENT_ICONS = { claude: ClaudeIcon, codex: CodexIcon, other: AssistantIcon };
+
+function AgentMark({ name }: { name?: string }) {
+  const { kind, title } = agentInfo(name);
+  const Icon = AGENT_ICONS[kind];
+  return (
+    <span className="source-mark" title={title} aria-label={title}>
+      <Icon />
+    </span>
+  );
+}
 
 interface Props {
   task: Task;
@@ -158,11 +171,7 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
           <TelegramIcon />
         </span>
       )}
-      {task.source === "mcp" && !editing && (
-        <span className="source-mark" title="Veio de um assistente (MCP)" aria-label="Veio de um assistente (MCP)">
-          <AssistantIcon />
-        </span>
-      )}
+      {task.source === "mcp" && !editing && <AgentMark name={task.agent} />}
       {task.note && !editing && (
         <button className="note-ind" tabIndex={-1} onClick={() => openNote(task)} aria-label="Abrir nota" title="Abrir nota">
           <NoteIcon />

@@ -53,6 +53,7 @@ pub fn run() {
         agent::debug_inject,
         commands::agent_result,
         ipc_server::mcp_reload,
+        ipc_server::mcp_executable,
         secrets::set_bot_token,
         secrets::clear_bot_token,
         secrets::has_bot_token,
@@ -71,6 +72,7 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         commands::agent_result,
         ipc_server::mcp_reload,
+        ipc_server::mcp_executable,
         secrets::set_bot_token,
         secrets::clear_bot_token,
         secrets::has_bot_token,

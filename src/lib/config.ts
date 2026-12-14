@@ -20,6 +20,8 @@ export interface AgentConfig {
   sttBaseUrl: string;
   voiceMaxSeconds: number;
   keepInTray: boolean;
+  mcpEnabled: boolean;
+  mcpReadOnly: boolean;
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -38,6 +40,8 @@ export const DEFAULT_CONFIG: AgentConfig = {
   sttBaseUrl: "",
   voiceMaxSeconds: 60,
   keepInTray: true,
+  mcpEnabled: false,
+  mcpReadOnly: false,
 };
 
 export const STT_DEFAULT_MODEL: Record<SttProvider, string> = {
@@ -107,3 +111,6 @@ export const testLlm = (message: string) => invoke<LlmTestResult>("llm_test", { 
 
 export const ritualReschedule = () => invoke<void>("ritual_reschedule");
 export const ritualSendNow = () => invoke<void>("ritual_send_now");
+
+export const mcpReload = () => invoke<void>("mcp_reload");
+export const mcpExecutable = () => invoke<string>("mcp_executable");

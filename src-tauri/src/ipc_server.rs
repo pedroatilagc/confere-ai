@@ -112,6 +112,13 @@ pub fn mcp_reload(state: tauri::State<'_, McpState>) {
     state.changed.notify_one();
 }
 
+#[tauri::command]
+pub fn mcp_executable() -> Result<String, String> {
+    std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|e| e.kind().to_string())
+}
+
 pub fn spawn<R: Runtime>(app: AppHandle<R>) {
     static APP_LOCK: OnceLock<std::fs::File> = OnceLock::new();
 
