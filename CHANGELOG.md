@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.6.0](https://github.com/pedroatilagc/confere-ai/compare/v1.5.0...v1.6.0) (2026-12-14)
+
+
+### Features
+
+* local ipc server for mcp ([1cc41c3](https://github.com/pedroatilagc/confere-ai/commit/1cc41c3b5b7a0e5f78fec1f7b4ad179c0dad395b))
+* mcp settings and docs ([8e9c51f](https://github.com/pedroatilagc/confere-ai/commit/8e9c51f83eae91fca5dc06a2cc2f33c374fe2b76))
+* mcp stdio server ([1c08ba2](https://github.com/pedroatilagc/confere-ai/commit/1c08ba25d4be6ccabb2604495f52391132a73adf))
+* per-task kanban board for subtasks ([00f06ea](https://github.com/pedroatilagc/confere-ai/commit/00f06ea296f71fe16c6fc28863004d2f1eb2629a))
+* single instance and system tray ([0f35ee4](https://github.com/pedroatilagc/confere-ai/commit/0f35ee49ed168ee9061cc8d2b692689d114d5900))
+* status commands, created ids and mcp source ([3b0c5ca](https://github.com/pedroatilagc/confere-ai/commit/3b0c5ca8399e12f094aa3af22f186de39cc61987))
+* track in-progress subtasks ([8bed5af](https://github.com/pedroatilagc/confere-ai/commit/8bed5afdd6a81e0ef9384cf3fb4e3a8080a12dff))
+
+
+### Bug Fixes
+
+* recognize claude desktop as mcp client ([bb9519e](https://github.com/pedroatilagc/confere-ai/commit/bb9519e85f1d88e0426c6d50d6c234119ecc993c))
+
 ## [1.5.0](https://github.com/pedroatilagc/confere-ai/compare/v1.4.0...v1.5.0) (2026-12-13)
 
 
