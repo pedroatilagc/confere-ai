@@ -19,6 +19,7 @@ export interface AgentConfig {
   sttModel: string;
   sttBaseUrl: string;
   voiceMaxSeconds: number;
+  keepInTray: boolean;
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -36,6 +37,7 @@ export const DEFAULT_CONFIG: AgentConfig = {
   sttModel: "whisper-large-v3-turbo",
   sttBaseUrl: "",
   voiceMaxSeconds: 60,
+  keepInTray: true,
 };
 
 export const STT_DEFAULT_MODEL: Record<SttProvider, string> = {

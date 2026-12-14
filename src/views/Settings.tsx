@@ -121,7 +121,7 @@ export function Settings({ onClose }: { onClose(): void }) {
             <div className="switch-row">
               <div>
                 <h2>Agente ativo</h2>
-                <p className="hint">Liga o bot do Telegram enquanto o app estiver aberto.</p>
+                <p className="hint">Liga o bot do Telegram enquanto o app estiver aberto, mesmo na bandeja.</p>
               </div>
               <button
                 role="switch"
@@ -222,7 +222,7 @@ export function Settings({ onClose }: { onClose(): void }) {
               onChange={(weeklySummaryAi) => update({ weeklySummaryAi })}
             />
             <SendRitualNow beforeSend={flush} />
-            <p className="hint">O ritual só é enviado com o app aberto (mesmo minimizado).</p>
+            <p className="hint">O ritual só é enviado com o app aberto, mesmo minimizado ou na bandeja.</p>
           </section>
 
           <section className="settings-group">
@@ -299,6 +299,16 @@ export function Settings({ onClose }: { onClose(): void }) {
               Os áudios enviados ao bot vão para o provedor de transcrição escolhido. Eles não são salvos no seu
               computador.
             </p>
+          </section>
+
+          <section className="settings-group">
+            <h2>Aplicativo</h2>
+            <SwitchField
+              label="Ao fechar, manter na bandeja"
+              hint="Fechar a janela esconde o app ao lado do relógio, e o bot e o ritual continuam funcionando. Para encerrar, clique com o botão direito no ícone e escolha Sair."
+              checked={config.keepInTray}
+              onChange={(keepInTray) => update({ keepInTray })}
+            />
           </section>
 
           <p className="settings-note">

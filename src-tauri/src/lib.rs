@@ -2,6 +2,7 @@ pub mod agent;
 pub mod agent_loop;
 mod commands;
 pub mod conversation;
+mod lifecycle;
 pub mod llm;
 pub mod ritual;
 mod secrets;
@@ -17,6 +18,9 @@ use tauri_plugin_autostart::ManagerExt;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            lifecycle::show_main(app);
+        }))
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -32,11 +36,13 @@ pub fn run() {
                     let _ = autostart.enable();
                 }
             }
+            lifecycle::create_tray(app.handle())?;
             app.manage(commands::Pending::default());
             telegram::spawn_poller(app.handle().clone());
             ritual::spawn_scheduler(app.handle().clone());
             Ok(())
-        });
+        })
+        .on_window_event(lifecycle::on_window_event);
 
     #[cfg(debug_assertions)]
     let builder = builder.invoke_handler(tauri::generate_handler![

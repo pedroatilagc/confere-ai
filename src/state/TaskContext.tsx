@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { JSONContent } from "@tiptap/react";
 import type { Source, Status, Task } from "../types";
 import { loadTasks, purgeOld, saveTasks } from "../lib/storage";
-import { addDays } from "../lib/dates";
+import { addDays, todayKey } from "../lib/dates";
 import * as domain from "../lib/tasks";
 import { useToday } from "./useToday";
 
@@ -75,7 +75,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     removeSubtask: (taskId, subId) => change((ts) => domain.removeSubtask(ts, taskId, subId, today)),
     reorderSubtasks: (taskId, ids) => change((ts) => domain.reorderSubtasks(ts, taskId, ids)),
     applyAgent: async (cmds, source) => {
-      const result = domain.applyCommands(tasksRef.current ?? [], cmds, today, source);
+      const result = domain.applyCommands(tasksRef.current ?? [], cmds, todayKey(), source);
       tasksRef.current = result.tasks;
       setTasks(result.tasks);
       console.info("[agent]", { source, applied: result.applied.length, rejected: result.rejected.length });
