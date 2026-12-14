@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../types";
 import {
-  MAX_SUBTASKS,
+  MAX_AGENT_NAME, MAX_SUBTASKS,
   MAX_SUBTASK_TEXT,
   MAX_TASK_TEXT,
   addSubtask,
@@ -551,5 +551,13 @@ describe("applyCommands: status, ids e origem", () => {
     const add = [{ type: "add_task", text: "a", date: TODAY }];
     expect(applyCommands([], add, TODAY, "mcp").tasks[0].source).toBe("mcp");
     expect(applyCommands([], add, TODAY).tasks[0].source).toBe("telegram");
+  });
+
+  it("guarda o nome do agente só em tarefas vindas por MCP", () => {
+    const add = [{ type: "add_task", text: "a", date: TODAY }];
+    expect(applyCommands([], add, TODAY, "mcp", " claude-code ").tasks[0].agent).toBe("claude-code");
+    expect(applyCommands([], add, TODAY, "mcp", "x".repeat(200)).tasks[0].agent).toHaveLength(MAX_AGENT_NAME);
+    expect(applyCommands([], add, TODAY, "mcp", "  ").tasks[0]).not.toHaveProperty("agent");
+    expect(applyCommands([], add, TODAY, "telegram", "claude-code").tasks[0]).not.toHaveProperty("agent");
   });
 });

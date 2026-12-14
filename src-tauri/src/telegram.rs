@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_store::StoreExt;
 
-use crate::commands::{TELEGRAM, all_tasks, dispatch};
+use crate::commands::{Origin, all_tasks, dispatch};
 use crate::secrets;
 use crate::stt;
 use crate::voice::{self, Clip};
@@ -171,7 +171,7 @@ async fn respond_text<R: Runtime>(
     let reply = if ai_enabled(app) {
         crate::agent_loop::reply(app, chat, text).await
     } else {
-        match dispatch(app, cmds, TELEGRAM).await {
+        match dispatch(app, cmds, Origin::Telegram).await {
             Some(result) => format_reply(&result),
             None => "Não consegui falar com o app. A janela está aberta?".into(),
         }

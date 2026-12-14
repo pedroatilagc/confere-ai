@@ -1,6 +1,7 @@
 use std::fs;
 use std::future::Future;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use chrono::NaiveDate;
@@ -14,6 +15,7 @@ use crate::{agent, commands, llm, telegram};
 
 pub const MAX_ROUNDS: u32 = 5;
 const LOG_FILE: &str = "agent-log.jsonl";
+static LOG_LOCK: Mutex<()> = Mutex::new(());
 const LOG_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const MAX_REPLY_CHARS: usize = 1000;
 const FALLBACK_NOTICE: &str = "IA indisponível, usei o modo simples.";
@@ -168,7 +170,7 @@ fn day_to_date(args: &Value, today: NaiveDate) -> Result<String, String> {
     Ok(date.format("%Y-%m-%d").to_string())
 }
 
-fn step_status(step: &Value) -> &'static str {
+pub(crate) fn step_status(step: &Value) -> &'static str {
     if step["done"] == true {
         "done"
     } else if step["doing"] == true {
@@ -210,7 +212,7 @@ impl<R: Runtime> ToolExecutor for AppExecutor<'_, R> {
     }
 
     fn apply(&self, cmd: Value) -> impl Future<Output = Option<Value>> + Send {
-        commands::dispatch(self.app, vec![cmd], commands::TELEGRAM)
+        commands::dispatch(self.app, vec![cmd], commands::Origin::Telegram)
     }
 }
 
@@ -273,6 +275,7 @@ pub fn append_log<T: Serialize>(path: &Path, ts: i64, entry: &T) -> std::io::Res
 }
 
 pub fn log_event<R: Runtime, T: Serialize>(app: &AppHandle<R>, ts: i64, entry: &T) {
+    let _writing = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(dir) = app.path().app_data_dir()
         && let Err(e) = append_log(&dir.join(LOG_FILE), ts, entry)
     {
@@ -331,7 +334,7 @@ async fn answer<R: Runtime>(app: &AppHandle<R>, history: &[ChatMessage], text: &
     if !outcome.needs_fallback() {
         return outcome.reply();
     }
-    match commands::dispatch(app, telegram::to_commands(text), commands::TELEGRAM).await {
+    match commands::dispatch(app, telegram::to_commands(text), commands::Origin::Telegram).await {
         Some(result) => format!("{FALLBACK_NOTICE}\n{}", telegram::format_reply(&result)),
         None => "Não consegui falar com o app. A janela está aberta?".into(),
     }
@@ -341,7 +344,6 @@ async fn answer<R: Runtime>(app: &AppHandle<R>, history: &[ChatMessage], text: &
 mod tests {
     use super::*;
     use crate::llm::{ChatResponse, FunctionCall, Usage};
-    use std::sync::Mutex;
 
     struct MockModel {
         replies: Mutex<Vec<Result<ChatResponse, LlmError>>>,

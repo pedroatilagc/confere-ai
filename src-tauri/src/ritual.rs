@@ -666,7 +666,7 @@ pub async fn on_button<R: Runtime>(
                 log_button(app, "move", 0);
                 "Nada pendente para levar.".to_string()
             } else {
-                match commands::dispatch(app, cmds, commands::TELEGRAM).await {
+                match commands::dispatch(app, cmds, commands::Origin::Telegram).await {
                     Some(result) => {
                         log_button(app, "move", moved_count(&result));
                         after_move_reply(&summary, &result)

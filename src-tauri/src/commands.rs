@@ -11,7 +11,23 @@ use tokio::sync::oneshot;
 use crate::agent::AGENT_EVENT;
 
 const RESULT_TIMEOUT: Duration = Duration::from_secs(10);
-pub(crate) const TELEGRAM: &str = "telegram";
+
+#[derive(Clone, Copy)]
+pub(crate) enum Origin<'a> {
+    Telegram,
+    Mcp(&'a str),
+}
+
+impl Origin<'_> {
+    fn event(self, id: u64, cmds: Vec<Value>) -> Value {
+        match self {
+            Origin::Telegram => json!({ "id": id, "cmds": cmds, "source": "telegram" }),
+            Origin::Mcp(agent) => {
+                json!({ "id": id, "cmds": cmds, "source": "mcp", "agent": agent })
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Pending {
@@ -39,20 +55,14 @@ pub(crate) fn all_tasks<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
 pub(crate) async fn dispatch<R: Runtime>(
     app: &AppHandle<R>,
     cmds: Vec<Value>,
-    source: &str,
+    origin: Origin<'_>,
 ) -> Option<Value> {
     let pending = app.state::<Pending>();
     let id = pending.next.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = oneshot::channel();
     pending.waiting.lock().unwrap().insert(id, tx);
 
-    if app
-        .emit(
-            AGENT_EVENT,
-            json!({ "id": id, "cmds": cmds, "source": source }),
-        )
-        .is_err()
-    {
+    if app.emit(AGENT_EVENT, origin.event(id, cmds)).is_err() {
         pending.waiting.lock().unwrap().remove(&id);
         return None;
     }

@@ -2,6 +2,8 @@ pub mod agent;
 pub mod agent_loop;
 mod commands;
 pub mod conversation;
+pub mod ipc;
+pub mod ipc_server;
 mod lifecycle;
 pub mod llm;
 pub mod ritual;
@@ -40,6 +42,7 @@ pub fn run() {
             app.manage(commands::Pending::default());
             telegram::spawn_poller(app.handle().clone());
             ritual::spawn_scheduler(app.handle().clone());
+            ipc_server::spawn(app.handle().clone());
             Ok(())
         })
         .on_window_event(lifecycle::on_window_event);
@@ -48,6 +51,7 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         agent::debug_inject,
         commands::agent_result,
+        ipc_server::mcp_reload,
         secrets::set_bot_token,
         secrets::clear_bot_token,
         secrets::has_bot_token,
@@ -65,6 +69,7 @@ pub fn run() {
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         commands::agent_result,
+        ipc_server::mcp_reload,
         secrets::set_bot_token,
         secrets::clear_bot_token,
         secrets::has_bot_token,

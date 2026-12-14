@@ -29,6 +29,7 @@ export interface Task {
   completedAt?: string;
   note?: Note;
   source?: Source;
+  agent?: string;
   subtasks?: Subtask[];
   postponed?: number;
 }

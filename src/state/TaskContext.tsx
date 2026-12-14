@@ -25,7 +25,7 @@ interface TaskApi {
   setSubtaskStatus(taskId: string, subId: string, status: Status): void;
   removeSubtask(taskId: string, subId: string): void;
   reorderSubtasks(taskId: string, ids: string[]): void;
-  applyAgent(cmds: unknown, source: Source): Promise<Pick<domain.ApplyResult, "applied" | "rejected">>;
+  applyAgent(cmds: unknown, source: Source, agent?: string): Promise<Pick<domain.ApplyResult, "applied" | "rejected">>;
 }
 
 const Ctx = createContext<TaskApi | null>(null);
@@ -74,8 +74,8 @@ export function TaskProvider({ children }: { children: ReactNode }) {
       change((ts) => domain.setSubtaskStatus(ts, taskId, subId, status, today)),
     removeSubtask: (taskId, subId) => change((ts) => domain.removeSubtask(ts, taskId, subId, today)),
     reorderSubtasks: (taskId, ids) => change((ts) => domain.reorderSubtasks(ts, taskId, ids)),
-    applyAgent: async (cmds, source) => {
-      const result = domain.applyCommands(tasksRef.current ?? [], cmds, todayKey(), source);
+    applyAgent: async (cmds, source, agent) => {
+      const result = domain.applyCommands(tasksRef.current ?? [], cmds, todayKey(), source, agent);
       tasksRef.current = result.tasks;
       setTasks(result.tasks);
       console.info("[agent]", { source, applied: result.applied.length, rejected: result.rejected.length });

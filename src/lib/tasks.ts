@@ -5,6 +5,7 @@ import { addDays } from "./dates";
 export const MAX_TASK_TEXT = 280;
 export const MAX_SUBTASKS = 12;
 export const MAX_SUBTASK_TEXT = 140;
+export const MAX_AGENT_NAME = 64;
 
 const nowIso = () => new Date().toISOString();
 
@@ -19,6 +20,7 @@ export interface NewTask {
   date: string;
   status?: Status;
   source?: Source;
+  agent?: string;
 }
 
 export function addTask(tasks: Task[], input: NewTask, id: string = crypto.randomUUID(), now = nowIso()): Task[] {
@@ -32,6 +34,7 @@ export function addTask(tasks: Task[], input: NewTask, id: string = crypto.rando
       order: nextOrder(tasks, input.date),
       createdAt: now,
       ...(input.source && input.source !== "app" ? { source: input.source } : {}),
+      ...(input.source === "mcp" && input.agent?.trim() ? { agent: input.agent.trim().slice(0, MAX_AGENT_NAME) } : {}),
     },
   ];
 }
@@ -174,7 +177,13 @@ export interface ApplyResult {
   rejected: Rejected[];
 }
 
-export function applyCommands(tasks: Task[], cmds: unknown, today: string, source: Source = "telegram"): ApplyResult {
+export function applyCommands(
+  tasks: Task[],
+  cmds: unknown,
+  today: string,
+  source: Source = "telegram",
+  agent?: string,
+): ApplyResult {
   const tomorrow = addDays(today, 1);
   const applied: AppliedCommand[] = [];
   const rejected: Rejected[] = [];
@@ -193,7 +202,7 @@ export function applyCommands(tasks: Task[], cmds: unknown, today: string, sourc
     const cmd = raw as AgentCommand;
     if (cmd.type === "add_task") {
       const taskId: string = crypto.randomUUID();
-      next = addTask(next, { text: cmd.text.trim(), date: cmd.date, status: cmd.status ?? "todo", source }, taskId);
+      next = addTask(next, { text: cmd.text.trim(), date: cmd.date, status: cmd.status ?? "todo", source, agent }, taskId);
       applied.push({ ...cmd, taskId });
       continue;
     } else if (cmd.type === "add_subtask") {
