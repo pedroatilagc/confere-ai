@@ -1,10 +1,11 @@
 import type { JSONContent } from "@tiptap/react";
-import { NOTE_LIMIT, type AgentCommand, type Source, type Status, type Subtask, type Task } from "../types";
+import { NOTE_LIMIT, type AgentCommand, type AppliedCommand, type Source, type Status, type Subtask, type Task } from "../types";
 import { addDays } from "./dates";
 
 export const MAX_TASK_TEXT = 280;
 export const MAX_SUBTASKS = 12;
 export const MAX_SUBTASK_TEXT = 140;
+export const MAX_AGENT_NAME = 64;
 
 const nowIso = () => new Date().toISOString();
 
@@ -19,6 +20,7 @@ export interface NewTask {
   date: string;
   status?: Status;
   source?: Source;
+  agent?: string;
 }
 
 export function addTask(tasks: Task[], input: NewTask, id: string = crypto.randomUUID(), now = nowIso()): Task[] {
@@ -32,6 +34,7 @@ export function addTask(tasks: Task[], input: NewTask, id: string = crypto.rando
       order: nextOrder(tasks, input.date),
       createdAt: now,
       ...(input.source && input.source !== "app" ? { source: input.source } : {}),
+      ...(input.source === "mcp" && input.agent?.trim() ? { agent: input.agent.trim().slice(0, MAX_AGENT_NAME) } : {}),
     },
   ];
 }
@@ -170,13 +173,19 @@ export interface Rejected {
 
 export interface ApplyResult {
   tasks: Task[];
-  applied: AgentCommand[];
+  applied: AppliedCommand[];
   rejected: Rejected[];
 }
 
-export function applyCommands(tasks: Task[], cmds: unknown, today: string, source: Source = "telegram"): ApplyResult {
+export function applyCommands(
+  tasks: Task[],
+  cmds: unknown,
+  today: string,
+  source: Source = "telegram",
+  agent?: string,
+): ApplyResult {
   const tomorrow = addDays(today, 1);
-  const applied: AgentCommand[] = [];
+  const applied: AppliedCommand[] = [];
   const rejected: Rejected[] = [];
   let next = tasks;
 
@@ -192,13 +201,24 @@ export function applyCommands(tasks: Task[], cmds: unknown, today: string, sourc
     }
     const cmd = raw as AgentCommand;
     if (cmd.type === "add_task") {
-      next = addTask(next, { text: cmd.text.trim(), date: cmd.date, status: cmd.status ?? "todo", source });
+      const taskId: string = crypto.randomUUID();
+      next = addTask(next, { text: cmd.text.trim(), date: cmd.date, status: cmd.status ?? "todo", source, agent }, taskId);
+      applied.push({ ...cmd, taskId });
+      continue;
     } else if (cmd.type === "add_subtask") {
-      next = addSubtask(next, cmd.taskId, cmd.text.trim());
+      const subtaskId: string = crypto.randomUUID();
+      next = addSubtask(next, cmd.taskId, cmd.text.trim(), subtaskId);
+      applied.push({ ...cmd, subtaskId });
+      continue;
     } else if (cmd.type === "complete_subtask") {
       next = toggleSubtask(next, cmd.taskId, cmd.subtaskId, today);
     } else if (cmd.type === "complete_task") {
       next = setStatus(next, cmd.taskId, "done", today);
+    } else if (cmd.type === "set_task_status") {
+      const current = next.find((t) => t.id === cmd.taskId)?.status;
+      if (current !== cmd.status) next = setStatus(next, cmd.taskId, cmd.status, today);
+    } else if (cmd.type === "set_subtask_status") {
+      next = setSubtaskStatus(next, cmd.taskId, cmd.subtaskId, cmd.status, today);
     } else {
       next = moveTo(next, cmd.taskId, cmd.date, today);
     }
@@ -215,6 +235,7 @@ function validate(raw: unknown, tasks: Task[], today: string, tomorrow: string):
   if (c.type === "complete_subtask") return validateCompleteSubtask(c, tasks, today);
   if (c.type === "complete_task") return validateCompleteTask(c, tasks, today);
   if (c.type === "move_task") return validateMoveTask(c, tasks, today, tomorrow);
+  if (c.type === "set_task_status" || c.type === "set_subtask_status") return validateSetStatus(c, tasks, today);
   if (c.type !== "add_task") return `tipo desconhecido: ${String(c.type)}`;
   if (typeof c.text !== "string" || !c.text.trim()) return "texto vazio";
   if (c.text.trim().length > MAX_TASK_TEXT) return `texto passa de ${MAX_TASK_TEXT} caracteres`;
@@ -248,6 +269,17 @@ function validateCompleteTask(c: Record<string, unknown>, tasks: Task[], today: 
   if (!task) return "tarefa não encontrada";
   if (task.date > today) return "tarefa de amanhã não pode ser concluída";
   if (task.status === "done") return "tarefa já concluída";
+  return null;
+}
+
+function validateSetStatus(c: Record<string, unknown>, tasks: Task[], today: string): string | null {
+  const task = tasks.find((t) => t.id === c.taskId);
+  if (!task) return "tarefa não encontrada";
+  if (c.type === "set_subtask_status" && !task.subtasks?.some((s) => s.id === c.subtaskId)) {
+    return "subtarefa não encontrada";
+  }
+  if (c.status !== "todo" && c.status !== "doing" && c.status !== "done") return "status precisa ser todo, doing ou done";
+  if (task.date > today) return "tarefa de amanhã não pode mudar de status";
   return null;
 }
 

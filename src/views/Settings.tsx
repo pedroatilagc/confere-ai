@@ -12,6 +12,8 @@ import {
   hasOpenrouterKey,
   listToolModels,
   loadConfig,
+  mcpExecutable,
+  mcpReload,
   ritualReschedule,
   ritualSendNow,
   saveConfig,
@@ -25,6 +27,7 @@ import {
   type ModelInfo,
   type SttProvider,
 } from "../lib/config";
+import { claudeCodeCommand, claudeDesktopConfig } from "../lib/mcp";
 
 const SAVE_DELAY = 500;
 
@@ -74,7 +77,7 @@ export function Settings({ onClose }: { onClose(): void }) {
     window.clearTimeout(timer.current);
     const toSave = pending.current;
     pending.current = null;
-    if (toSave) await saveConfig(toSave).then(ritualReschedule);
+    if (toSave) await saveConfig(toSave).then(applyConfig);
   };
 
   const unlink = () => {
@@ -121,7 +124,7 @@ export function Settings({ onClose }: { onClose(): void }) {
             <div className="switch-row">
               <div>
                 <h2>Agente ativo</h2>
-                <p className="hint">Liga o bot do Telegram enquanto o app estiver aberto.</p>
+                <p className="hint">Liga o bot do Telegram enquanto o app estiver aberto, mesmo na bandeja.</p>
               </div>
               <button
                 role="switch"
@@ -222,7 +225,7 @@ export function Settings({ onClose }: { onClose(): void }) {
               onChange={(weeklySummaryAi) => update({ weeklySummaryAi })}
             />
             <SendRitualNow beforeSend={flush} />
-            <p className="hint">O ritual só é enviado com o app aberto (mesmo minimizado).</p>
+            <p className="hint">O ritual só é enviado com o app aberto, mesmo minimizado ou na bandeja.</p>
           </section>
 
           <section className="settings-group">
@@ -301,6 +304,44 @@ export function Settings({ onClose }: { onClose(): void }) {
             </p>
           </section>
 
+          <section className="settings-group">
+            <div className="switch-row">
+              <div>
+                <h2>Agentes de IA (MCP)</h2>
+                <p className="hint">Permitir que assistentes neste computador, como o Claude, organizem suas tarefas.</p>
+              </div>
+              <button
+                role="switch"
+                aria-checked={config.mcpEnabled}
+                aria-label="Permitir conexões MCP"
+                className="switch"
+                onClick={() => update({ mcpEnabled: !config.mcpEnabled })}
+              >
+                <span />
+              </button>
+            </div>
+            <SwitchField
+              label="Somente leitura"
+              hint="Os assistentes veem as tarefas, mas não criam nem mudam nada."
+              checked={config.mcpReadOnly}
+              onChange={(mcpReadOnly) => update({ mcpReadOnly })}
+            />
+            <p className="hint">
+              Assistentes conectados podem ler suas tarefas e passos. As notas não são compartilhadas.
+            </p>
+            {config.mcpEnabled && <ConnectAgents />}
+          </section>
+
+          <section className="settings-group">
+            <h2>Aplicativo</h2>
+            <SwitchField
+              label="Ao fechar, manter na bandeja"
+              hint="Fechar a janela esconde o app ao lado do relógio, e o bot e o ritual continuam funcionando. Para encerrar, clique com o botão direito no ícone e escolha Sair."
+              checked={config.keepInTray}
+              onChange={(keepInTray) => update({ keepInTray })}
+            />
+          </section>
+
           <p className="settings-note">
             Salvo automaticamente em <code>config.json</code>, separado das tarefas. O token do bot e as chaves da
             IA e da transcrição ficam no Gerenciador de Credenciais do Windows, nunca em arquivo.
@@ -348,8 +389,62 @@ function SwitchField({
 }
 
 const persist = (patch: Partial<EditableConfig>) => {
-  saveConfig(patch).then(ritualReschedule).catch(console.error);
+  saveConfig(patch).then(applyConfig).catch(console.error);
 };
+
+const applyConfig = async () => {
+  await ritualReschedule();
+  await mcpReload();
+};
+
+function ConnectAgents() {
+  const [exe, setExe] = useState("");
+
+  useEffect(() => {
+    mcpExecutable().then(setExe).catch(console.error);
+  }, []);
+
+  if (!exe) return null;
+  return (
+    <>
+      <CopyBlock
+        label="Conectar o Claude Code"
+        hint="Cole no terminal e abra uma sessão nova do Claude Code."
+        text={claudeCodeCommand(exe)}
+      />
+      <CopyBlock
+        label="Conectar o Claude Desktop"
+        hint="Em Configurações, Desenvolvedor, clique em Editar configuração, cole no arquivo e reinicie o Claude. Se já houver outros servidores, acrescente só o confereai."
+        text={claudeDesktopConfig(exe)}
+      />
+    </>
+  );
+}
+
+function CopyBlock({ label, hint, text }: { label: string; hint: string; text: string }) {
+  const [status, setStatus] = useState("Copiar");
+
+  const copy = () => {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => setStatus("Copiado ✓"))
+      .catch(() => setStatus("Falhou"))
+      .finally(() => window.setTimeout(() => setStatus("Copiar"), 2000));
+  };
+
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      <div className="copy-block">
+        <pre className="test-result">{text}</pre>
+        <button type="button" className="secret-toggle" onClick={copy} aria-label={`${label}: copiar`}>
+          {status}
+        </button>
+      </div>
+      <p className="hint">{hint}</p>
+    </div>
+  );
+}
 
 function SendRitualNow({ beforeSend }: { beforeSend(): Promise<void> }) {
   const [busy, setBusy] = useState(false);

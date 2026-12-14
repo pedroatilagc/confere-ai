@@ -1,20 +1,21 @@
 use std::fs;
 use std::future::Future;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use chrono::NaiveDate;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Runtime};
-use tauri_plugin_store::StoreExt;
 
 use crate::conversation::Conversations;
 use crate::llm::{ChatMessage, ChatModel, HttpModel, LlmError, ToolCall};
-use crate::{agent, llm, telegram};
+use crate::{agent, commands, llm, telegram};
 
 pub const MAX_ROUNDS: u32 = 5;
 const LOG_FILE: &str = "agent-log.jsonl";
+static LOG_LOCK: Mutex<()> = Mutex::new(());
 const LOG_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const MAX_REPLY_CHARS: usize = 1000;
 const FALLBACK_NOTICE: &str = "IA indisponível, usei o modo simples.";
@@ -169,6 +170,16 @@ fn day_to_date(args: &Value, today: NaiveDate) -> Result<String, String> {
     Ok(date.format("%Y-%m-%d").to_string())
 }
 
+pub(crate) fn step_status(step: &Value) -> &'static str {
+    if step["done"] == true {
+        "done"
+    } else if step["doing"] == true {
+        "doing"
+    } else {
+        "todo"
+    }
+}
+
 pub fn tasks_on(all: &[Value], date: &str) -> Value {
     let mut tasks: Vec<&Value> = all.iter().filter(|t| t["date"] == date).collect();
     tasks.sort_by(|a, b| {
@@ -184,9 +195,9 @@ pub fn tasks_on(all: &[Value], date: &str) -> Value {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|s| json!({ "id": s["id"], "text": s["text"], "done": s["done"] }))
+                .map(|s| json!({ "id": s["id"], "text": s["text"], "done": s["done"], "status": step_status(s) }))
                 .collect();
-            json!({ "id": t["id"], "text": t["text"], "status": t["status"], "subtasks": subtasks })
+            json!({ "id": t["id"], "text": t["text"], "status": t["status"], "has_note": t["note"].is_object(), "subtasks": subtasks })
         })
         .collect()
 }
@@ -197,18 +208,11 @@ struct AppExecutor<'a, R: Runtime> {
 
 impl<R: Runtime> ToolExecutor for AppExecutor<'_, R> {
     fn list(&self, date: &str) -> Value {
-        let all = self
-            .app
-            .store("tasks.json")
-            .ok()
-            .and_then(|s| s.get("tasks"))
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default();
-        tasks_on(&all, date)
+        tasks_on(&commands::all_tasks(self.app), date)
     }
 
     fn apply(&self, cmd: Value) -> impl Future<Output = Option<Value>> + Send {
-        telegram::dispatch(self.app, vec![cmd])
+        commands::dispatch(self.app, vec![cmd], commands::Origin::Telegram)
     }
 }
 
@@ -271,6 +275,7 @@ pub fn append_log<T: Serialize>(path: &Path, ts: i64, entry: &T) -> std::io::Res
 }
 
 pub fn log_event<R: Runtime, T: Serialize>(app: &AppHandle<R>, ts: i64, entry: &T) {
+    let _writing = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(dir) = app.path().app_data_dir()
         && let Err(e) = append_log(&dir.join(LOG_FILE), ts, entry)
     {
@@ -329,7 +334,7 @@ async fn answer<R: Runtime>(app: &AppHandle<R>, history: &[ChatMessage], text: &
     if !outcome.needs_fallback() {
         return outcome.reply();
     }
-    match telegram::dispatch(app, telegram::to_commands(text)).await {
+    match commands::dispatch(app, telegram::to_commands(text), commands::Origin::Telegram).await {
         Some(result) => format!("{FALLBACK_NOTICE}\n{}", telegram::format_reply(&result)),
         None => "Não consegui falar com o app. A janela está aberta?".into(),
     }
@@ -339,7 +344,6 @@ async fn answer<R: Runtime>(app: &AppHandle<R>, history: &[ChatMessage], text: &
 mod tests {
     use super::*;
     use crate::llm::{ChatResponse, FunctionCall, Usage};
-    use std::sync::Mutex;
 
     struct MockModel {
         replies: Mutex<Vec<Result<ChatResponse, LlmError>>>,
@@ -598,10 +602,33 @@ mod tests {
         assert_eq!(
             listed,
             json!([
-                { "id": "t1", "text": "a", "status": "done", "subtasks": [{ "id": "s1", "text": "x", "done": false }] },
-                { "id": "t2", "text": "b", "status": "todo", "subtasks": [] }
+                { "id": "t1", "text": "a", "status": "done", "has_note": false, "subtasks": [{ "id": "s1", "text": "x", "done": false, "status": "todo" }] },
+                { "id": "t2", "text": "b", "status": "todo", "has_note": false, "subtasks": [] }
             ])
         );
+    }
+
+    #[test]
+    fn leitura_traz_status_dos_passos_sem_o_texto_da_nota() {
+        let tasks = [json!({
+            "id": "t1", "text": "a", "date": "2026-12-08", "status": "doing", "order": 1,
+            "note": { "doc": { "type": "doc" }, "text": "segredo da nota", "updatedAt": "x" },
+            "subtasks": [
+                { "id": "s1", "text": "x", "done": true, "order": 1 },
+                { "id": "s2", "text": "y", "done": false, "doing": true, "order": 2 },
+                { "id": "s3", "text": "z", "done": false, "order": 3 }
+            ]
+        })];
+        let listed = tasks_on(&tasks, "2026-12-08");
+        let statuses: Vec<_> = listed[0]["subtasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["status"].as_str().unwrap())
+            .collect();
+        assert_eq!(statuses, ["done", "doing", "todo"]);
+        assert_eq!(listed[0]["has_note"], true);
+        assert!(!listed.to_string().contains("segredo"));
     }
 
     #[test]

@@ -33,7 +33,14 @@ export async function loadTasks(): Promise<Task[]> {
   return migrate({ version: await s.get<number>("version"), tasks: await s.get("tasks") });
 }
 
-export async function saveTasks(tasks: Task[]): Promise<void> {
+let saving: Promise<void> = Promise.resolve();
+
+export function saveTasks(tasks: Task[]): Promise<void> {
+  saving = saving.catch(() => undefined).then(() => writeTasks(tasks));
+  return saving;
+}
+
+async function writeTasks(tasks: Task[]): Promise<void> {
   const s = await getStore();
   await s.set("version", SCHEMA_VERSION);
   await s.set("tasks", tasks);

@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { JSONContent } from "@tiptap/react";
-import type { Status, Task } from "../types";
+import type { Source, Status, Task } from "../types";
 import { loadTasks, purgeOld, saveTasks } from "../lib/storage";
-import { addDays } from "../lib/dates";
+import { addDays, todayKey } from "../lib/dates";
 import * as domain from "../lib/tasks";
 import { useToday } from "./useToday";
 
@@ -25,7 +25,7 @@ interface TaskApi {
   setSubtaskStatus(taskId: string, subId: string, status: Status): void;
   removeSubtask(taskId: string, subId: string): void;
   reorderSubtasks(taskId: string, ids: string[]): void;
-  applyAgent(cmds: unknown): Pick<domain.ApplyResult, "applied" | "rejected">;
+  applyAgent(cmds: unknown, source: Source, agent?: string): Promise<Pick<domain.ApplyResult, "applied" | "rejected">>;
 }
 
 const Ctx = createContext<TaskApi | null>(null);
@@ -74,11 +74,12 @@ export function TaskProvider({ children }: { children: ReactNode }) {
       change((ts) => domain.setSubtaskStatus(ts, taskId, subId, status, today)),
     removeSubtask: (taskId, subId) => change((ts) => domain.removeSubtask(ts, taskId, subId, today)),
     reorderSubtasks: (taskId, ids) => change((ts) => domain.reorderSubtasks(ts, taskId, ids)),
-    applyAgent: (cmds) => {
-      const result = domain.applyCommands(tasksRef.current ?? [], cmds, today);
+    applyAgent: async (cmds, source, agent) => {
+      const result = domain.applyCommands(tasksRef.current ?? [], cmds, todayKey(), source, agent);
       tasksRef.current = result.tasks;
       setTasks(result.tasks);
-      console.info("[agent]", { applied: result.applied, rejected: result.rejected });
+      console.info("[agent]", { source, applied: result.applied.length, rejected: result.rejected.length });
+      await saveTasks(result.tasks).catch(console.error);
       return { applied: result.applied, rejected: result.rejected };
     },
   };

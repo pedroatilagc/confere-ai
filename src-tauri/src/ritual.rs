@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 use crate::agent_loop::log_event;
 use crate::conversation::Conversations;
 use crate::llm::{ChatMessage, ChatModel, HttpModel};
-use crate::{agent, llm, secrets, telegram};
+use crate::{agent, commands, llm, secrets, telegram};
 
 pub const DEFAULT_TIME: &str = "21:00";
 const MAX_WAKE: Duration = Duration::from_secs(15 * 60);
@@ -504,7 +504,7 @@ async fn send_weekly<R: Runtime>(
     if !weekly_due(today, &settings(app), flag(app, "weeklySummary", true)) {
         return;
     }
-    let tasks = telegram::all_tasks(app);
+    let tasks = commands::all_tasks(app);
     let use_ai = flag(app, "weeklySummaryAi", false) && telegram::ai_enabled(app);
     let weekly = match llm::model_config(app) {
         Ok(config) if use_ai => weekly_message(Some(&HttpModel::new(config)), &tasks, today).await,
@@ -571,7 +571,7 @@ pub async fn send_ritual<R: Runtime>(
     today: NaiveDate,
     status: &'static str,
 ) -> bool {
-    let summary = summarize(&telegram::all_tasks(app), today);
+    let summary = summarize(&commands::all_tasks(app), today);
     let (text, buttons) = compose(&summary, telegram::ai_enabled(app));
     let sent = telegram::send_with(http, token, chat, &text, buttons.then(|| keyboard(today)))
         .await
@@ -660,13 +660,13 @@ pub async fn on_button<R: Runtime>(
             "Combinado, até amanhã.".to_string()
         }
         Some((Action::Move, _)) => {
-            let summary = summarize(&telegram::all_tasks(app), today);
+            let summary = summarize(&commands::all_tasks(app), today);
             let cmds = move_all_commands(&summary, today + Days::new(1));
             if cmds.is_empty() {
                 log_button(app, "move", 0);
                 "Nada pendente para levar.".to_string()
             } else {
-                match telegram::dispatch(app, cmds).await {
+                match commands::dispatch(app, cmds, commands::Origin::Telegram).await {
                     Some(result) => {
                         log_button(app, "move", moved_count(&result));
                         after_move_reply(&summary, &result)
