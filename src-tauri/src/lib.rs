@@ -6,6 +6,7 @@ pub mod ipc;
 pub mod ipc_server;
 mod lifecycle;
 pub mod llm;
+pub mod mcp;
 pub mod ritual;
 mod secrets;
 pub mod stt;

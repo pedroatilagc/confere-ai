@@ -29,7 +29,7 @@ const ALLOWED_COMMANDS: [&str; 5] = [
     "set_subtask_status",
     "move_task",
 ];
-const TOOLS: [&str; 8] = [
+pub const TOOLS: [&str; 8] = [
     "list_tasks",
     "get_daily_review",
     "add_task",
