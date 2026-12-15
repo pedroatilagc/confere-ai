@@ -27,7 +27,9 @@ import {
   type ModelInfo,
   type SttProvider,
 } from "../lib/config";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { claudeCodeCommand, claudeDesktopConfig } from "../lib/mcp";
+import { ExternalIcon } from "../components/Icons";
 
 const SAVE_DELAY = 500;
 
@@ -231,8 +233,9 @@ export function Settings({ onClose }: { onClose(): void }) {
                     label="Chave da API"
                     savedLabel="Configurada ✓"
                     savedHint="Guardada no Gerenciador de Credenciais do Windows."
-                    emptyHint="Crie uma chave em openrouter.ai/keys e cole aqui."
+                    emptyHint="Crie uma chave na OpenRouter (ícone ao lado do nome) e cole aqui."
                     placeholder="sk-or-…"
+                    link={{ url: OPENROUTER_KEYS_URL, label: "Abrir as chaves da API da OpenRouter no navegador" }}
                     has={hasOpenrouterKey}
                     set={(key) => setOpenrouterKey(key).then(() => setHasKey(true))}
                     clear={() => clearOpenrouterKey().then(() => setHasKey(false))}
@@ -283,6 +286,7 @@ export function Settings({ onClose }: { onClose(): void }) {
                   savedHint="Guardada no Gerenciador de Credenciais do Windows, separada da chave da IA."
                   emptyHint={config.sttProvider === "custom" ? "Opcional para servidores locais." : STT_KEY_HINT[config.sttProvider]}
                   placeholder="gsk_… ou sk-…"
+                  link={STT_KEYS_LINK[config.sttProvider]}
                   has={hasSttKey}
                   set={setSttKey}
                   clear={clearSttKey}
@@ -544,10 +548,18 @@ const STT_HINT: Record<SttProvider, string> = {
 };
 
 const STT_KEY_HINT: Record<SttProvider, string> = {
-  groq: "Crie uma chave em console.groq.com/keys e cole aqui.",
-  openai: "Crie uma chave em platform.openai.com/api-keys e cole aqui.",
+  groq: "Crie uma chave na Groq (ícone ao lado do nome) e cole aqui.",
+  openai: "Crie uma chave na OpenAI (ícone ao lado do nome) e cole aqui.",
   custom: "",
 };
+
+const STT_KEYS_LINK: Record<SttProvider, { url: string; label: string } | undefined> = {
+  groq: { url: "https://console.groq.com/keys", label: "Abrir as chaves da API da Groq no navegador" },
+  openai: { url: "https://platform.openai.com/api-keys", label: "Abrir as chaves da API da OpenAI no navegador" },
+  custom: undefined,
+};
+
+const OPENROUTER_KEYS_URL = "https://openrouter.ai/settings/keys";
 
 const MAX_SECONDS = [30, 60, 90, 120, 180, 300];
 
@@ -658,12 +670,13 @@ interface SecretFieldProps {
   savedHint: string;
   emptyHint: string;
   placeholder: string;
+  link?: { url: string; label: string };
   has(): Promise<boolean>;
   set(value: string): Promise<void>;
   clear(): Promise<void>;
 }
 
-function SecretField({ label, savedLabel, savedHint, emptyHint, placeholder, has, set, clear }: SecretFieldProps) {
+function SecretField({ label, savedLabel, savedHint, emptyHint, placeholder, link, has, set, clear }: SecretFieldProps) {
   const [saved, setSaved] = useState<boolean | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -684,10 +697,21 @@ function SecretField({ label, savedLabel, savedHint, emptyHint, placeholder, has
   const remove = () => {
     clear().then(() => setSaved(false)).catch((e) => setError(String(e)));
   };
+  const action = link && (
+    <button
+      type="button"
+      className="row-link"
+      onClick={() => openUrl(link.url).catch((e) => setError(String(e)))}
+      aria-label={link.label}
+      title={link.label}
+    >
+      <ExternalIcon />
+    </button>
+  );
 
   if (saved !== false) {
     return (
-      <Row label={label} hint={error || savedHint}>
+      <Row label={label} action={action} hint={error || savedHint}>
         {saved && (
           <>
             <span className="row-value">{savedLabel}</span>
@@ -700,7 +724,7 @@ function SecretField({ label, savedLabel, savedHint, emptyHint, placeholder, has
     );
   }
   return (
-    <Row label={label} hint={error || emptyHint} layout="stacked">
+    <Row label={label} action={action} hint={error || emptyHint} layout="stacked">
       <SecretInput label={label} value={draft} onChange={setDraft} placeholder={placeholder} />
       <button type="button" className="row-btn" onClick={save} disabled={!draft.trim()}>
         Salvar
@@ -711,6 +735,7 @@ function SecretField({ label, savedLabel, savedHint, emptyHint, placeholder, has
 
 interface RowProps {
   label: string;
+  action?: ReactNode;
   hint?: string;
   htmlFor?: string;
   layout?: "compact" | "stacked";
@@ -718,7 +743,7 @@ interface RowProps {
   children: ReactNode;
 }
 
-function Row({ label, hint, htmlFor, layout, below, children }: RowProps) {
+function Row({ label, action, hint, htmlFor, layout, below, children }: RowProps) {
   return (
     <div className={`row${layout ? ` ${layout}` : ""}`}>
       <div>
@@ -729,6 +754,7 @@ function Row({ label, hint, htmlFor, layout, below, children }: RowProps) {
         ) : (
           <span className="row-label">{label}</span>
         )}
+        {action}
         {hint && <p>{hint}</p>}
       </div>
       <div className="row-control">{children}</div>
