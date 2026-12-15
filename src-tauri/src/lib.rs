@@ -2,6 +2,7 @@ pub mod agent;
 pub mod agent_loop;
 mod commands;
 pub mod conversation;
+mod export;
 pub mod ipc;
 pub mod ipc_server;
 mod lifecycle;
@@ -28,6 +29,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
@@ -41,6 +44,7 @@ pub fn run() {
                 }
             }
             lifecycle::create_tray(app.handle())?;
+            export::restore_scope(app.handle());
             app.manage(commands::Pending::default());
             telegram::spawn_poller(app.handle().clone());
             ritual::spawn_scheduler(app.handle().clone());
@@ -53,6 +57,7 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         agent::debug_inject,
         commands::agent_result,
+        export::export_pick_folder,
         ipc_server::mcp_reload,
         ipc_server::mcp_executable,
         secrets::set_bot_token,
@@ -72,6 +77,7 @@ pub fn run() {
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         commands::agent_result,
+        export::export_pick_folder,
         ipc_server::mcp_reload,
         ipc_server::mcp_executable,
         secrets::set_bot_token,

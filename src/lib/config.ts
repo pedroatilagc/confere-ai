@@ -22,6 +22,10 @@ export interface AgentConfig {
   keepInTray: boolean;
   mcpEnabled: boolean;
   mcpReadOnly: boolean;
+  exportEnabled: boolean;
+  exportDir: string | null;
+  exportLastDate: string | null;
+  exportError: string | null;
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -42,6 +46,10 @@ export const DEFAULT_CONFIG: AgentConfig = {
   keepInTray: true,
   mcpEnabled: false,
   mcpReadOnly: false,
+  exportEnabled: false,
+  exportDir: null,
+  exportLastDate: null,
+  exportError: null,
 };
 
 export const STT_DEFAULT_MODEL: Record<SttProvider, string> = {
@@ -114,3 +122,5 @@ export const ritualSendNow = () => invoke<void>("ritual_send_now");
 
 export const mcpReload = () => invoke<void>("mcp_reload");
 export const mcpExecutable = () => invoke<string>("mcp_executable");
+
+export const exportPickFolder = () => invoke<string | null>("export_pick_folder");

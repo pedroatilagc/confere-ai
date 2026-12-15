@@ -14,6 +14,7 @@ import {
   loadConfig,
   mcpExecutable,
   mcpReload,
+  exportPickFolder,
   ritualReschedule,
   ritualSendNow,
   saveConfig,
@@ -29,12 +30,14 @@ import {
 } from "../lib/config";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { claudeCodeCommand, claudeDesktopConfig } from "../lib/mcp";
+import { exportNow, exportPending, type ExportNowResult } from "../lib/dailyExport";
+import { useTasks } from "../state/TaskContext";
 import { ExternalIcon } from "../components/Icons";
 
 const SAVE_DELAY = 500;
 
-type SectionId = "bot" | "ai" | "voice" | "ritual" | "mcp" | "app";
-type SectionSwitch = "agentEnabled" | "aiEnabled" | "voiceEnabled" | "ritualEnabled" | "mcpEnabled";
+type SectionId = "bot" | "ai" | "voice" | "ritual" | "mcp" | "export" | "app";
+type SectionSwitch = "agentEnabled" | "aiEnabled" | "voiceEnabled" | "ritualEnabled" | "mcpEnabled" | "exportEnabled";
 
 interface Section {
   title: string;
@@ -68,12 +71,17 @@ const SECTIONS: Record<SectionId, Section> = {
     description: "Permite que o Claude e outros assistentes deste computador organizem suas tarefas (MCP).",
     toggle: { key: "mcpEnabled", label: "Permitir conexões MCP" },
   },
+  export: {
+    title: "Exportação",
+    description: "Guarda um arquivo Markdown por dia numa pasta sua, além dos 7 dias do app. Nada sai do computador.",
+    toggle: { key: "exportEnabled", label: "Exportar meus dias em Markdown" },
+  },
   app: { title: "Aplicativo", description: "Como o ConfereAí se comporta no Windows." },
 };
 
 const GROUPS: { title: string; sections: SectionId[] }[] = [
   { title: "Telegram", sections: ["bot", "ai", "voice", "ritual"] },
-  { title: "Computador", sections: ["mcp", "app"] },
+  { title: "Computador", sections: ["mcp", "export", "app"] },
 ];
 
 export function Settings({ onClose }: { onClose(): void }) {
@@ -81,6 +89,7 @@ export function Settings({ onClose }: { onClose(): void }) {
   const [hasKey, setHasKey] = useState(false);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [section, setSection] = useState<SectionId>("bot");
+  const { tasks, today } = useTasks();
   const root = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<Partial<EditableConfig> | null>(null);
@@ -134,6 +143,31 @@ export function Settings({ onClose }: { onClose(): void }) {
   };
 
   const { title, description, toggle } = SECTIONS[section];
+
+  const refreshExport = () =>
+    loadConfig()
+      .then((c) => setConfig((prev) => prev && { ...prev, exportError: c.exportError, exportLastDate: c.exportLastDate }))
+      .catch(console.error);
+
+  const catchUp = async () => {
+    await flush();
+    await exportPending(tasks, today).catch(() => undefined);
+    await refreshExport();
+  };
+
+  const pickFolder = async () => {
+    const dir = await exportPickFolder().catch(() => null);
+    if (!dir) return;
+    update({ exportDir: dir, exportError: null });
+    await catchUp();
+  };
+
+  const runExportNow = async () => {
+    await flush();
+    const result = await exportNow(tasks, today);
+    await refreshExport();
+    return result;
+  };
 
   const unlink = () => {
     unlinkChat()
@@ -196,7 +230,10 @@ export function Settings({ onClose }: { onClose(): void }) {
                 <Switch
                   label={toggle.label}
                   checked={config[toggle.key]}
-                  onChange={(v) => update({ [toggle.key]: v })}
+                  onChange={(v) => {
+                    update({ [toggle.key]: v });
+                    if (toggle.key === "exportEnabled" && v) catchUp();
+                  }}
                 />
               )}
             </div>
@@ -368,6 +405,26 @@ export function Settings({ onClose }: { onClose(): void }) {
               </>
             )}
 
+            {section === "export" && (
+              <>
+                {config.exportError && (
+                  <p className="settings-alert" role="alert">
+                    Exportação pausada. {config.exportError}
+                  </p>
+                )}
+                <Row label="Pasta de destino" hint={config.exportDir ?? "Nenhuma pasta escolhida."}>
+                  <button type="button" className="row-btn" onClick={pickFolder}>
+                    {config.exportDir ? "Trocar" : "Escolher"}
+                  </button>
+                </Row>
+                <ExportNow disabled={!config.exportDir} run={runExportNow} />
+                <p className="settings-note">
+                  Na virada do dia, o app exporta o dia que terminou. Ao abrir, exporta os dias da última semana que
+                  ficaram faltando. Exportar de novo substitui o arquivo do dia. O app só pode gravar nessa pasta.
+                </p>
+              </>
+            )}
+
             {section === "app" && (
               <>
                 <SwitchField
@@ -499,6 +556,38 @@ function CopyBlock({ label, hint, text }: { label: string; hint: string; text: s
       </button>
       <button type="button" className="row-btn" onClick={copy} aria-label={`${label}: copiar`}>
         {status}
+      </button>
+    </Row>
+  );
+}
+
+const EXPORT_MESSAGES: Record<ExportNowResult, string> = {
+  exported: "Pronto. O arquivo de hoje está na pasta.",
+  empty: "Hoje ainda não tem tarefas, então não há o que exportar.",
+  "no-folder": "Escolha uma pasta primeiro.",
+  failed: "Não deu certo. Veja o aviso acima.",
+};
+
+function ExportNow({ disabled, run }: { disabled: boolean; run(): Promise<ExportNowResult> }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+
+  const click = async () => {
+    setBusy(true);
+    setResult("");
+    setResult(EXPORT_MESSAGES[await run().catch((): ExportNowResult => "failed")]);
+    setBusy(false);
+  };
+
+  return (
+    <Row
+      label="Exportar agora"
+      hint="Grava o arquivo de hoje e retoma a exportação se ela estiver pausada."
+      layout="compact"
+      below={result && <p role="status">{result}</p>}
+    >
+      <button type="button" className="row-btn" onClick={click} disabled={busy || disabled}>
+        {busy ? "Exportando…" : "Exportar"}
       </button>
     </Row>
   );

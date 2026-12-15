@@ -845,6 +845,15 @@ select.input option { background: var(--surface-2); color: var(--ink); }
   color: var(--ink-2);
   text-wrap: pretty;
 }
+.settings-alert {
+  margin: 14px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(247, 220, 158, 0.22);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
 .settings-note code { font-family: var(--mono); font-size: 11.5px; }
 
 .corner-btn {

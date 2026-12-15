@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { JSONContent } from "@tiptap/react";
 import type { Source, Status, Task } from "../types";
 import { loadTasks, purgeOld, saveTasks } from "../lib/storage";
+import { exportPending } from "../lib/dailyExport";
 import { addDays, todayKey } from "../lib/dates";
 import * as domain from "../lib/tasks";
 import { useToday } from "./useToday";
@@ -45,7 +46,9 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (loaded) setTasks((ts) => ts && purgeOld(ts, today));
+    if (!loaded) return;
+    exportPending(tasksRef.current ?? [], today).catch(() => undefined);
+    setTasks((ts) => ts && purgeOld(ts, today));
   }, [today, loaded]);
 
   useEffect(() => {
