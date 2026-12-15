@@ -738,6 +738,18 @@ kbd {
 .row p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); text-wrap: pretty; overflow-wrap: anywhere; }
 .row-control { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; min-height: 32px; }
 .row-control > .secret { flex: 1; }
+.row-link {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
+  border-radius: 5px;
+  vertical-align: -4px;
+  color: var(--ink-2);
+  transition: color 150ms, background 150ms;
+}
+.row-link:hover { color: var(--ink); background: var(--surface-2); }
 .row-value { margin-right: auto; font-size: 13px; overflow-wrap: anywhere; }
 .row-btn {
   flex: none;
