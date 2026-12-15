@@ -17,8 +17,6 @@ pub mod voice;
 
 use tauri::Manager;
 use tauri_plugin_autostart::MacosLauncher;
-#[cfg(not(debug_assertions))]
-use tauri_plugin_autostart::ManagerExt;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -38,12 +36,7 @@ pub fn run() {
         ))
         .setup(|app| {
             #[cfg(not(debug_assertions))]
-            {
-                let autostart = app.autolaunch();
-                if !autostart.is_enabled().unwrap_or(false) {
-                    let _ = autostart.enable();
-                }
-            }
+            lifecycle::enable_autostart(app.handle());
             lifecycle::create_tray(app.handle())?;
             export::restore_scope(app.handle());
             app.manage(commands::Pending::default());
@@ -99,6 +92,7 @@ pub fn run() {
     ]);
 
     builder
-        .run(tauri::generate_context!())
-        .expect("erro ao iniciar o ConfereAí");
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar o ConfereAí")
+        .run(lifecycle::on_run_event);
 }

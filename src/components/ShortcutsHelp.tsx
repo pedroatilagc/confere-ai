@@ -1,15 +1,17 @@
+import { OS, PLATFORM } from "../lib/platform";
+
 const SHORTCUTS: [string, string][] = [
-  ["Ctrl 1–4", "Hoje · Amanhã · Pendentes · Histórico"],
-  ["Ctrl K", "Alternar lista, kanban e notas"],
-  ["Ctrl Shift H", "Grifar texto na nota"],
-  ["Ctrl ,", "Configurações"],
+  [`${OS.mod} 1–4`, "Hoje · Amanhã · Pendentes · Histórico"],
+  [`${OS.mod} K`, "Alternar lista, kanban e notas"],
+  [`${OS.mod} Shift H`, "Grifar texto na nota"],
+  [`${OS.mod} ,`, "Configurações"],
   ["N", "Nova tarefa"],
   ["↑ ↓", "Andar entre tarefas"],
   ["Espaço", "Concluir ou reabrir"],
   ["Enter · F2", "Editar"],
   ["Tab", "Adicionar passo"],
   ["← →", "Mover passo no quadro da tarefa"],
-  ["Delete", "Apagar"],
+  [PLATFORM === "macos" ? "⌫" : "Delete", "Apagar"],
   ["Esc", "Cancelar ou fechar"],
 ];
 

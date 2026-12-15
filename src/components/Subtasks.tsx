@@ -3,6 +3,7 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type D
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Subtask, Task } from "../types";
+import { actionKey } from "../lib/platform";
 import { useTasks } from "../state/TaskContext";
 import { MAX_SUBTASKS, MAX_SUBTASK_TEXT } from "../lib/tasks";
 import { ChalkCheckbox } from "./Chalk";
@@ -159,7 +160,7 @@ function SubtaskItem({ taskId, sub, completable, onMove, items }: ItemProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
     if (e.target !== e.currentTarget) return;
     const li = e.currentTarget;
-    switch (e.key) {
+    switch (actionKey(e)) {
       case " ":
         e.preventDefault();
         e.stopPropagation();

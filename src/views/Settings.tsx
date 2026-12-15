@@ -35,6 +35,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { claudeCodeCommand, claudeDesktopConfig } from "../lib/mcp";
 import { exportNow, exportPending, type ExportNowResult } from "../lib/dailyExport";
 import { formatCost, formatDuration, formatTokens } from "../lib/usage";
+import { OS } from "../lib/platform";
 import { useTasks } from "../state/TaskContext";
 import { ExternalIcon } from "../components/Icons";
 
@@ -52,7 +53,7 @@ interface Section {
 const SECTIONS: Record<SectionId, Section> = {
   bot: {
     title: "Bot",
-    description: "Recebe suas mensagens enquanto o app estiver aberto, mesmo na bandeja.",
+    description: `Recebe suas mensagens enquanto o app estiver aberto, mesmo ${OS.tray}.`,
     toggle: { key: "agentEnabled", label: "Ligar o bot do Telegram" },
   },
   ai: {
@@ -80,7 +81,7 @@ const SECTIONS: Record<SectionId, Section> = {
     description: "Guarda um arquivo Markdown por dia numa pasta sua, além dos 7 dias do app. Nada sai do computador.",
     toggle: { key: "exportEnabled", label: "Exportar meus dias em Markdown" },
   },
-  app: { title: "Aplicativo", description: "Como o ConfereAí se comporta no Windows." },
+  app: { title: "Aplicativo", description: `Como o ConfereAí se comporta no ${OS.system}.` },
 };
 
 const GROUPS: { title: string; sections: SectionId[] }[] = [
@@ -190,7 +191,7 @@ export function Settings({ onClose }: { onClose(): void }) {
     >
       <header className="header">
         <div>
-          <p className="eyebrow">Ctrl + ,</p>
+          <p className="eyebrow">{OS.mod} + ,</p>
           <h1 className="title">Configurações</h1>
         </div>
         <div className="settings-actions">
@@ -274,7 +275,7 @@ export function Settings({ onClose }: { onClose(): void }) {
                   <SecretField
                     label="Chave da API"
                     savedLabel="Configurada ✓"
-                    savedHint="Guardada no Gerenciador de Credenciais do Windows."
+                    savedHint={`Guardada ${OS.vault}.`}
                     emptyHint="Crie uma chave na OpenRouter (ícone ao lado do nome) e cole aqui."
                     placeholder="sk-or-…"
                     link={{ url: OPENROUTER_KEYS_URL, label: "Abrir as chaves da API da OpenRouter no navegador" }}
@@ -326,7 +327,7 @@ export function Settings({ onClose }: { onClose(): void }) {
                 <SecretField
                   label="Chave da API"
                   savedLabel="Configurada ✓"
-                  savedHint="Guardada no Gerenciador de Credenciais do Windows, separada da chave da IA."
+                  savedHint={`Guardada ${OS.vault}, separada da chave da IA.`}
                   emptyHint={config.sttProvider === "custom" ? "Opcional para servidores locais." : STT_KEY_HINT[config.sttProvider]}
                   placeholder="gsk_… ou sk-…"
                   link={STT_KEYS_LINK[config.sttProvider]}
@@ -366,7 +367,7 @@ export function Settings({ onClose }: { onClose(): void }) {
 
             {section === "ritual" && (
               <>
-                <Row label="Horário" htmlFor="ritual-time" hint="Só é enviado com o app aberto ou na bandeja.">
+                <Row label="Horário" htmlFor="ritual-time" hint={`Só é enviado com o app aberto ou ${OS.tray}.`}>
                   <input
                     id="ritual-time"
                     className="input"
@@ -434,14 +435,14 @@ export function Settings({ onClose }: { onClose(): void }) {
             {section === "app" && (
               <>
                 <SwitchField
-                  label="Ao fechar, manter na bandeja"
-                  hint="Fechar a janela esconde o app ao lado do relógio, e o bot e o ritual continuam funcionando. Para encerrar, clique com o botão direito no ícone e escolha Sair."
+                  label={`Ao fechar, manter ${OS.tray}`}
+                  hint={OS.trayHint}
                   checked={config.keepInTray}
                   onChange={(keepInTray) => update({ keepInTray })}
                 />
                 <p className="settings-note">
                   As configurações ficam em <code>config.json</code>, separado das tarefas. O token do bot e as chaves
-                  da IA e da transcrição ficam no Gerenciador de Credenciais do Windows, nunca em arquivo.
+                  da IA e da transcrição ficam {OS.vault}, nunca em arquivo.
                 </p>
               </>
             )}
@@ -809,7 +810,7 @@ function BotTokenField() {
     <SecretField
       label="Token do bot"
       savedLabel="Configurado ✓"
-      savedHint="Guardado no Gerenciador de Credenciais do Windows."
+      savedHint={`Guardado ${OS.vault}.`}
       emptyHint="Crie o seu bot no @BotFather e cole o token aqui."
       placeholder="123456:ABC…"
       has={hasBotToken}
@@ -837,7 +838,12 @@ function SecretField({ label, savedLabel, savedHint, emptyHint, placeholder, lin
   const [error, setError] = useState("");
 
   useEffect(() => {
-    has().then(setSaved).catch(() => setSaved(false));
+    has()
+      .then(setSaved)
+      .catch((e) => {
+        setSaved(false);
+        setError(String(e));
+      });
   }, [has]);
 
   const save = () => {

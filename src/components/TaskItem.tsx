@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task } from "../types";
+import { actionKey } from "../lib/platform";
 import { useTasks } from "../state/TaskContext";
 import { useOpenNote } from "../state/noteOpener";
 import { useOpenBoard } from "../state/boardOpener";
@@ -89,7 +90,7 @@ export function TaskItem({ task, sortable, extra, completable = true }: Props) {
   const onKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
     if (e.target !== e.currentTarget) return;
     const li = e.currentTarget;
-    switch (e.key) {
+    switch (actionKey(e)) {
       case "Delete":
         requestDelete();
         break;

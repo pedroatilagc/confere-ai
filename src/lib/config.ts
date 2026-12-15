@@ -1,5 +1,6 @@
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
+import { PLATFORM } from "./platform";
 
 export type AiProvider = "openrouter" | "ollama";
 export type SttProvider = "groq" | "openai" | "custom";
@@ -43,7 +44,7 @@ export const DEFAULT_CONFIG: AgentConfig = {
   sttModel: "whisper-large-v3-turbo",
   sttBaseUrl: "",
   voiceMaxSeconds: 60,
-  keepInTray: true,
+  keepInTray: PLATFORM !== "linux",
   mcpEnabled: false,
   mcpReadOnly: false,
   exportEnabled: false,

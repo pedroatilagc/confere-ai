@@ -5,6 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Highlight from "@tiptap/extension-highlight";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
 import { NOTE_LIMIT, type Task } from "../types";
+import { OS } from "../lib/platform";
 import { useTasks } from "../state/TaskContext";
 import { HighlighterIcon } from "./Icons";
 
@@ -81,8 +82,8 @@ export function NoteEditor({ task, autoFocus = false }: Props) {
           <button
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor.chain().focus().toggleHighlight().run()}
-            aria-label="Grifar (Ctrl+Shift+H)"
-            title="Grifar (Ctrl+Shift+H)"
+            aria-label={`Grifar (${OS.mod}+Shift+H)`}
+            title={`Grifar (${OS.mod}+Shift+H)`}
           >
             <HighlighterIcon />
           </button>

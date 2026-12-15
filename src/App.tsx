@@ -4,6 +4,7 @@ import { Nav, VIEWS } from "./components/Nav";
 import { ShortcutsHelp } from "./components/ShortcutsHelp";
 import { History, Pending, Today, Tomorrow } from "./views/Views";
 import { NoteOverlay } from "./views/NotesSheet";
+import { hasMod } from "./lib/platform";
 import { useTasks } from "./state/TaskContext";
 import { NoteOpenerContext } from "./state/noteOpener";
 import { BoardOpenerContext } from "./state/boardOpener";
@@ -70,17 +71,17 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && /^[1-4]$/.test(e.key)) {
+      if (hasMod(e) && /^[1-4]$/.test(e.key)) {
         e.preventDefault();
         changeView(VIEWS[Number(e.key) - 1].id);
         return;
       }
-      if (e.ctrlKey && e.key === ",") {
+      if (hasMod(e) && e.key === ",") {
         e.preventDefault();
         openSettings();
         return;
       }
-      if (e.ctrlKey && e.key.toLowerCase() === "k") {
+      if (hasMod(e) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         changeView("today");
         setFocusId(undefined);
@@ -88,7 +89,7 @@ export default function App() {
         return;
       }
       if (isTyping(e.target)) return;
-      if (e.key.toLowerCase() === "n" && !e.ctrlKey) {
+      if (e.key.toLowerCase() === "n" && !hasMod(e)) {
         const input = document.getElementById("new-task");
         if (input) {
           e.preventDefault();

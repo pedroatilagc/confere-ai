@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { View } from "../types";
 import { addDays } from "../lib/dates";
+import { OS } from "../lib/platform";
 import { useTasks } from "../state/TaskContext";
 import { GearIcon } from "./Icons";
 
@@ -64,7 +65,7 @@ export function Nav({ view, onView, onSettings }: Props) {
           className={`nav-icon${view === "settings" ? " active" : ""}`}
           onClick={onSettings}
           aria-label="Configurações"
-          title="Configurações (Ctrl + ,)"
+          title={`Configurações (${OS.mod} + ,)`}
         >
           <GearIcon />
         </button>

@@ -1,6 +1,7 @@
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime, Window, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, Runtime, Window, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 
 use crate::telegram;
 
@@ -55,8 +56,32 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     }
 }
 
+pub fn on_run_event<R: Runtime>(_app: &AppHandle<R>, _event: RunEvent) {
+    #[cfg(target_os = "macos")]
+    if let RunEvent::Reopen { .. } = _event {
+        show_main(_app);
+    }
+}
+
+#[cfg_attr(debug_assertions, allow(dead_code))]
+pub fn enable_autostart<R: Runtime>(app: &AppHandle<R>) {
+    let autostart = app.autolaunch();
+    let temporary = cfg!(target_os = "macos")
+        && std::env::current_exe().is_ok_and(|path| is_temporary(&path.to_string_lossy()));
+    let enabled = cfg!(windows) && autostart.is_enabled().unwrap_or(false);
+    if !temporary && !enabled {
+        let _ = autostart.enable();
+    }
+}
+
+fn is_temporary(exe: &str) -> bool {
+    exe.starts_with("/Volumes/") || exe.contains("/AppTranslocation/")
+}
+
 fn keeps_in_tray(value: Option<serde_json::Value>) -> bool {
-    value.and_then(|v| v.as_bool()).unwrap_or(true)
+    value
+        .and_then(|v| v.as_bool())
+        .unwrap_or(cfg!(not(target_os = "linux")))
 }
 
 #[cfg(test)]
@@ -65,10 +90,21 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn fica_na_bandeja_por_padrao_e_respeita_a_opcao() {
-        assert!(keeps_in_tray(None));
-        assert!(keeps_in_tray(Some(json!("inválido"))));
+    fn bandeja_por_padrao_menos_no_linux_e_respeita_a_opcao() {
+        let default = cfg!(not(target_os = "linux"));
+        assert_eq!(keeps_in_tray(None), default);
+        assert_eq!(keeps_in_tray(Some(json!("inválido"))), default);
         assert!(keeps_in_tray(Some(json!(true))));
         assert!(!keeps_in_tray(Some(json!(false))));
+    }
+
+    #[test]
+    fn autostart_ignora_o_app_aberto_de_um_lugar_temporario() {
+        let exe = "ConfereAí.app/Contents/MacOS/confereai";
+        assert!(is_temporary(&format!("/Volumes/ConfereAí/{exe}")));
+        assert!(is_temporary(&format!(
+            "/private/var/folders/x/T/AppTranslocation/ID/d/{exe}"
+        )));
+        assert!(!is_temporary(&format!("/Applications/{exe}")));
     }
 }
