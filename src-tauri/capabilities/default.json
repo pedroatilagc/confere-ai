@@ -1,7 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissões da janela principal: core, store, atualização e reinício do app.",
+  "description": "Permissões da janela principal: core, store, atualização, reinício do app e abrir as páginas de chaves da OpenRouter, Groq e OpenAI.",
   "windows": ["main"],
-  "permissions": ["core:default", "store:default", "updater:default", "process:allow-restart"]
+  "permissions": ["core:default", "store:default", "updater:default", "process:allow-restart",
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://openrouter.ai/*" }, { "url": "https://console.groq.com/*" }, { "url": "https://platform.openai.com/*" }] }
+  ]
 }
