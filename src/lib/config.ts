@@ -117,6 +117,26 @@ export interface LlmTestResult {
 export const listToolModels = () => invoke<ModelInfo[]>("llm_models");
 export const testLlm = (message: string) => invoke<LlmTestResult>("llm_test", { message });
 
+export interface ModelUsage {
+  provider: string;
+  model: string;
+  tokensIn: number;
+  tokensOut: number;
+  cost: number | null;
+}
+
+export interface UsagePeriod {
+  models: ModelUsage[];
+  audioSeconds: number;
+}
+
+export interface UsageSummary {
+  today: UsagePeriod;
+  week: UsagePeriod;
+}
+
+export const usageSummary = () => invoke<UsageSummary>("usage_summary");
+
 export const ritualReschedule = () => invoke<void>("ritual_reschedule");
 export const ritualSendNow = () => invoke<void>("ritual_send_now");
 

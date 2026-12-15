@@ -12,6 +12,7 @@ pub mod ritual;
 mod secrets;
 pub mod stt;
 mod telegram;
+mod usage;
 pub mod voice;
 
 use tauri::Manager;
@@ -73,6 +74,7 @@ pub fn run() {
         llm::llm_test,
         ritual::ritual_reschedule,
         ritual::ritual_send_now,
+        usage::usage_summary,
     ]);
     #[cfg(not(debug_assertions))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -93,6 +95,7 @@ pub fn run() {
         llm::llm_test,
         ritual::ritual_reschedule,
         ritual::ritual_send_now,
+        usage::usage_summary,
     ]);
 
     builder

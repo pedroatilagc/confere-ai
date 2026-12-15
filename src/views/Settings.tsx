@@ -22,15 +22,19 @@ import {
   setOpenrouterKey,
   testLlm,
   unlinkChat,
+  usageSummary,
   type AgentConfig,
   type AiProvider,
   type EditableConfig,
   type ModelInfo,
   type SttProvider,
+  type UsagePeriod,
+  type UsageSummary,
 } from "../lib/config";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { claudeCodeCommand, claudeDesktopConfig } from "../lib/mcp";
 import { exportNow, exportPending, type ExportNowResult } from "../lib/dailyExport";
+import { formatCost, formatDuration, formatTokens } from "../lib/usage";
 import { useTasks } from "../state/TaskContext";
 import { ExternalIcon } from "../components/Icons";
 
@@ -88,6 +92,7 @@ export function Settings({ onClose }: { onClose(): void }) {
   const [config, setConfig] = useState<AgentConfig | null>(null);
   const [hasKey, setHasKey] = useState(false);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
+  const [usageVersion, setUsageVersion] = useState(0);
   const [section, setSection] = useState<SectionId>("bot");
   const { tasks, today } = useTasks();
   const root = useRef<HTMLDivElement>(null);
@@ -285,7 +290,8 @@ export function Settings({ onClose }: { onClose(): void }) {
                   onModels={setModels}
                   onChange={(aiModel) => update({ aiModel })}
                 />
-                <TestConnection beforeTest={flush} />
+                <TestConnection beforeTest={flush} onDone={() => setUsageVersion((v) => v + 1)} />
+                <UsagePanel version={usageVersion} />
               </>
             )}
 
@@ -593,6 +599,65 @@ function ExportNow({ disabled, run }: { disabled: boolean; run(): Promise<Export
   );
 }
 
+function UsagePanel({ version }: { version: number }) {
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    usageSummary()
+      .then(setUsage)
+      .catch(() => setFailed(true));
+  }, [version]);
+
+  if (failed) return <p className="settings-alert" role="alert">Não consegui ler o registro de consumo.</p>;
+  if (!usage) return null;
+  return (
+    <section className="usage-panel" aria-labelledby="usage-title">
+      <h3 id="usage-title">Consumo</h3>
+      <p>Quanto o bot consumiu dos modelos. Os números ficam só neste computador.</p>
+      <UsageTable title="Hoje" period={usage.today} />
+      <UsageTable title="Últimos 7 dias" period={usage.week} />
+      <p className="settings-note">
+        Conta mensagens ao bot, resumo semanal com IA e testes de conexão. O custo é o informado pelo provedor, em
+        dólares; “—” quer dizer que ele não foi informado. Com Ollama, o custo é zero.
+      </p>
+    </section>
+  );
+}
+
+function UsageTable({ title, period }: { title: string; period: UsagePeriod }) {
+  return (
+    <div className="usage">
+      <h4>{title}</h4>
+      {period.models.length > 0 ? (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Modelo</th>
+              <th scope="col">Entrada</th>
+              <th scope="col">Saída</th>
+              <th scope="col">Custo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {period.models.map((m) => (
+              <tr key={`${m.provider} ${m.model}`}>
+                <th scope="row">{m.model}</th>
+                <td>{formatTokens(m.tokensIn)}</td>
+                <td>{formatTokens(m.tokensOut)}</td>
+                <td>{formatCost(m.cost)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p>Nenhum consumo de IA.</p>
+      )}
+      <p>Áudio transcrito: {formatDuration(period.audioSeconds)}</p>
+    </div>
+  );
+}
+
 function SendRitualNow({ beforeSend }: { beforeSend(): Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
@@ -705,7 +770,7 @@ function ModelField({ provider, value, models, onModels, onChange }: ModelFieldP
   );
 }
 
-function TestConnection({ beforeTest }: { beforeTest(): Promise<void> }) {
+function TestConnection({ beforeTest, onDone }: { beforeTest(): Promise<void>; onDone(): void }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
 
@@ -715,6 +780,7 @@ function TestConnection({ beforeTest }: { beforeTest(): Promise<void> }) {
     try {
       await beforeTest();
       const r = await testLlm(TEST_MESSAGE);
+      onDone();
       const calls = r.toolCalls.map((c) => `${c.name} ${c.arguments}`);
       setResult(calls.length ? calls.join("\n") : `sem tools: ${r.text || "(resposta vazia)"}`);
     } catch (e) {

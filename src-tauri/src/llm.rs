@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Runtime};
 
-use crate::{agent, secrets, telegram};
+use crate::{agent, agent_loop, secrets, telegram};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ATTEMPTS: u32 = 3;
@@ -109,6 +109,8 @@ pub struct Usage {
     pub prompt_tokens: u64,
     #[serde(default)]
     pub completion_tokens: u64,
+    #[serde(default)]
+    pub cost: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -204,7 +206,9 @@ impl ChatModel for HttpModel {
                     .json()
                     .await
                     .map_err(|_| LlmError::BadResponse("JSON ilegível".into()))?;
-                return parse_response(&value);
+                let mut parsed = parse_response(&value)?;
+                parsed.usage = priced(self.config.provider, parsed.usage);
+                return Ok(parsed);
             }
             let retry_after = resp
                 .headers()
@@ -285,6 +289,16 @@ fn parse_response(value: &Value) -> Result<ChatResponse, LlmError> {
     Ok(ChatResponse { message, usage })
 }
 
+fn priced(provider: Provider, usage: Option<Usage>) -> Option<Usage> {
+    match provider {
+        Provider::Openrouter => usage,
+        Provider::Ollama => Some(Usage {
+            cost: Some(0.0),
+            ..usage.unwrap_or_default()
+        }),
+    }
+}
+
 pub fn model_config<R: Runtime>(app: &AppHandle<R>) -> Result<ModelConfig, LlmError> {
     let provider = telegram::config_value(app, "aiProvider")
         .and_then(|v| serde_json::from_value(v).ok())
@@ -362,6 +376,17 @@ fn tool_models(value: &Value) -> Vec<ModelInfo> {
     models
 }
 
+#[derive(Debug, Serialize)]
+struct TestLog<'a> {
+    ts: i64,
+    kind: &'static str,
+    provider: &'static str,
+    model: &'a str,
+    tokens_in: u64,
+    tokens_out: u64,
+    cost: Option<f64>,
+}
+
 #[tauri::command]
 pub async fn llm_test<R: Runtime>(app: AppHandle<R>, message: String) -> Result<Value, String> {
     let model = HttpModel::new(model_config(&app).map_err(|e| e.to_string())?);
@@ -374,6 +399,21 @@ pub async fn llm_test<R: Runtime>(app: AppHandle<R>, message: String) -> Result<
         .chat(&messages, &tools())
         .await
         .map_err(|e| e.to_string())?;
+    let usage = resp.usage.unwrap_or_default();
+    let ts = chrono::Utc::now().timestamp_millis();
+    agent_loop::log_event(
+        &app,
+        ts,
+        &TestLog {
+            ts,
+            kind: "test",
+            provider: model.config().provider.name(),
+            model: &model.config().model,
+            tokens_in: usage.prompt_tokens,
+            tokens_out: usage.completion_tokens,
+            cost: usage.cost,
+        },
+    );
     let calls: Vec<Value> = resp
         .message
         .tool_calls
@@ -430,7 +470,7 @@ mod tests {
                 "tool_calls": [{ "id": "c1", "type": "function",
                     "function": { "name": "add_task", "arguments": "{\"text\":\"pão\",\"day\":\"today\"}" } }]
             }}],
-            "usage": { "prompt_tokens": 100, "completion_tokens": 12 }
+            "usage": { "prompt_tokens": 100, "completion_tokens": 12, "cost": 0.00014 }
         });
         let resp = parse_response(&value).unwrap();
         let calls = resp.message.tool_calls.unwrap();
@@ -439,9 +479,44 @@ mod tests {
             resp.usage,
             Some(Usage {
                 prompt_tokens: 100,
-                completion_tokens: 12
+                completion_tokens: 12,
+                cost: Some(0.00014)
             })
         );
+    }
+
+    #[test]
+    fn custo_ausente_ou_nulo_nao_perde_os_tokens() {
+        for usage in [
+            json!({ "prompt_tokens": 5, "completion_tokens": 2 }),
+            json!({ "prompt_tokens": 5, "completion_tokens": 2, "cost": null }),
+        ] {
+            let value = json!({
+                "choices": [{ "message": { "role": "assistant", "content": "oi" } }],
+                "usage": usage
+            });
+            let usage = parse_response(&value).unwrap().usage.unwrap();
+            assert_eq!((usage.prompt_tokens, usage.cost), (5, None));
+        }
+    }
+
+    #[test]
+    fn ollama_tem_custo_zero_e_openrouter_so_o_informado() {
+        let usage = Usage {
+            prompt_tokens: 5,
+            completion_tokens: 2,
+            cost: None,
+        };
+        assert_eq!(
+            priced(Provider::Ollama, Some(usage)).unwrap().cost,
+            Some(0.0)
+        );
+        assert_eq!(priced(Provider::Ollama, None).unwrap().cost, Some(0.0));
+        assert_eq!(
+            priced(Provider::Openrouter, Some(usage)).unwrap().cost,
+            None
+        );
+        assert_eq!(priced(Provider::Openrouter, None), None);
     }
 
     #[test]
