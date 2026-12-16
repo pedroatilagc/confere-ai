@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.7.0](https://github.com/pedroatilagc/confere-ai/compare/v1.6.0...v1.7.0) (2026-12-16)
+
+
+### Features
+
+* ai usage counter ([1cc220a](https://github.com/pedroatilagc/confere-ai/commit/1cc220a4db1aafd57900befe2d82e90948aab534))
+* daily markdown export ([cf4f4c7](https://github.com/pedroatilagc/confere-ai/commit/cf4f4c78a4fa65423df4165c1e354dc8b9e314eb))
+* link to groq and openai api keys in settings ([e7e6218](https://github.com/pedroatilagc/confere-ai/commit/e7e621800538c51b8b04463ff50c9f31be1fe945))
+* link to openrouter api keys in settings ([375eab7](https://github.com/pedroatilagc/confere-ai/commit/375eab7d7010959eef9422d44082887f2f25627d))
+* macos and linux support ([b118adc](https://github.com/pedroatilagc/confere-ai/commit/b118adcd38aaf7d03cbe6fe5c9858b1aec18c5cd))
+* redesign settings with section navigation ([0c12502](https://github.com/pedroatilagc/confere-ai/commit/0c125023942aa3ba60c35649f9ad8cc2be06aeb1))
+
 ## [1.6.0](https://github.com/pedroatilagc/confere-ai/compare/v1.5.0...v1.6.0) (2026-12-14)
 
 
