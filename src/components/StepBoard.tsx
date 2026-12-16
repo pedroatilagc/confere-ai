@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 
 import { DndContext, PointerSensor, useDraggable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import type { Status, Subtask, Task } from "../types";
+import { actionKey } from "../lib/platform";
 import { useTasks } from "../state/TaskContext";
 import { MAX_SUBTASKS, MAX_SUBTASK_TEXT, stepStatus } from "../lib/tasks";
 import { AddLine } from "./AddLine";
@@ -118,7 +119,7 @@ function StepCard({ taskId, sub, focusNext, onMove }: CardProps) {
     if (e.target !== e.currentTarget) return;
     const status = stepStatus(sub);
     const column = COLUMNS.findIndex((c) => c.status === status);
-    switch (e.key) {
+    switch (actionKey(e)) {
       case "ArrowLeft":
       case "ArrowRight": {
         e.preventDefault();

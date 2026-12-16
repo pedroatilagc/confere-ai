@@ -67,11 +67,12 @@ impl Server {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let backend = Arc::new(backend);
         let changed = Arc::new(Notify::new());
-        let endpoint = format!(
-            "confereai-teste-{}-{}",
+        let id = format!(
+            "cai-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
+        let endpoint = ipc::endpoint(&id, &std::env::temp_dir().join(&id)).unwrap();
         let (b, e, c) = (backend.clone(), endpoint.clone(), changed.clone());
         let task = tokio::spawn(async move { run(b, &e, &c).await });
         let server = Self {
@@ -326,4 +327,12 @@ fn nomes_recebidos_sao_limpos_antes_do_log() {
     assert_eq!(client_name("  claude\n-code "), "claude-code");
     assert_eq!(client_name(&"x".repeat(200)).len(), MAX_CLIENT_NAME);
     assert_eq!(tool_name("comprar pão"), "unknown");
+}
+
+#[test]
+fn appimage_usa_o_arquivo_fixo_e_nao_a_pasta_temporaria() {
+    let mounted = || Ok(PathBuf::from("/tmp/.mount_abc/usr/bin/confereai"));
+    let fixed = PathBuf::from("/home/ana/ConfereAi.AppImage");
+    assert_eq!(executable(Some(fixed.clone()), mounted()).unwrap(), fixed);
+    assert_eq!(executable(None, mounted()).unwrap(), mounted().unwrap());
 }

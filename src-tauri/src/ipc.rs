@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use interprocess::local_socket::tokio::{Listener, Stream, prelude::*};
-use interprocess::local_socket::{GenericNamespaced, ListenerOptions};
+use interprocess::local_socket::{ListenerOptions, Name};
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,6 +12,10 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufR
 
 pub const MAX_LINE: usize = 256 * 1024;
 pub const LOCK_FILE: &str = "app.lock";
+#[cfg(unix)]
+const SOCKET_FILE: &str = "mcp.sock";
+#[cfg(unix)]
+const MAX_SOCKET_PATH: usize = 103;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -130,8 +134,7 @@ pub async fn write_line(stream: &Stream, value: &Value) -> io::Result<()> {
 }
 
 pub async fn connect(endpoint: &str) -> io::Result<Stream> {
-    let name = endpoint.to_ns_name::<GenericNamespaced>()?;
-    tokio::time::timeout(CONNECT_TIMEOUT, Stream::connect(name))
+    tokio::time::timeout(CONNECT_TIMEOUT, Stream::connect(name(endpoint)?))
         .await
         .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
 }
@@ -163,8 +166,29 @@ async fn exchange(stream: &Stream, request: &Request) -> Result<Value, IpcError>
     }
 }
 
-pub fn endpoint(app_id: &str) -> io::Result<String> {
+#[cfg(windows)]
+pub fn endpoint(app_id: &str, _data_dir: &Path) -> io::Result<String> {
     Ok(format!("{app_id}.mcp.{}", user_id()?))
+}
+
+#[cfg(unix)]
+pub fn endpoint(_app_id: &str, data_dir: &Path) -> io::Result<String> {
+    let path = data_dir.join(SOCKET_FILE).into_os_string();
+    if path.len() > MAX_SOCKET_PATH {
+        return Err(io::ErrorKind::InvalidFilename.into());
+    }
+    path.into_string()
+        .map_err(|_| io::ErrorKind::InvalidFilename.into())
+}
+
+#[cfg(windows)]
+fn name(endpoint: &str) -> io::Result<Name<'_>> {
+    endpoint.to_ns_name::<interprocess::local_socket::GenericNamespaced>()
+}
+
+#[cfg(unix)]
+fn name(endpoint: &str) -> io::Result<Name<'_>> {
+    endpoint.to_fs_name::<interprocess::local_socket::GenericFilePath>()
 }
 
 #[cfg(windows)]
@@ -174,16 +198,33 @@ pub fn listen(endpoint: &str) -> io::Result<Listener> {
 
     let sddl = widestring::U16CString::from_str(sddl(&user_id()?)).map_err(io::Error::other)?;
     ListenerOptions::new()
-        .name(endpoint.to_ns_name::<GenericNamespaced>()?)
+        .name(name(endpoint)?)
         .security_descriptor(SecurityDescriptor::deserialize(&sddl)?)
         .create_tokio()
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 pub fn listen(endpoint: &str) -> io::Result<Listener> {
-    ListenerOptions::new()
-        .name(endpoint.to_ns_name::<GenericNamespaced>()?)
-        .create_tokio()
+    use std::fs::{Permissions, create_dir_all, remove_file, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixStream;
+
+    let path = Path::new(endpoint);
+    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    create_dir_all(dir)?;
+    set_permissions(dir, Permissions::from_mode(0o700))?;
+    if UnixStream::connect(path).is_ok() {
+        return Err(io::ErrorKind::AddrInUse.into());
+    }
+    match remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let listener = ListenerOptions::new()
+        .name(name(endpoint)?)
+        .create_tokio()?;
+    set_permissions(path, Permissions::from_mode(0o600))?;
+    Ok(listener)
 }
 
 #[cfg(windows)]
@@ -229,11 +270,6 @@ pub fn user_id() -> io::Result<String> {
     }
 }
 
-#[cfg(not(windows))]
-pub fn user_id() -> io::Result<String> {
-    std::env::var("USER").map_err(io::Error::other)
-}
-
 pub fn hold_app_lock(dir: &Path) -> io::Result<File> {
     std::fs::create_dir_all(dir)?;
     let file = OpenOptions::new()
@@ -273,7 +309,61 @@ mod tests {
         let sid = user_id().unwrap();
         assert!(sid.starts_with("S-1-5-"), "{sid}");
         assert_eq!(sddl(&sid), format!("D:P(A;;GA;;;{sid})"));
-        assert!(endpoint("app").unwrap().ends_with(&sid));
+        assert!(endpoint("app", Path::new("")).unwrap().ends_with(&sid));
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use super::*;
+        use std::fs::{metadata, remove_dir_all};
+        use std::os::unix::fs::PermissionsExt;
+        use std::path::PathBuf;
+
+        fn temp(name: &str) -> PathBuf {
+            let dir = std::env::temp_dir().join(format!("cai-{name}-{}", std::process::id()));
+            let _ = remove_dir_all(&dir);
+            dir
+        }
+
+        #[test]
+        fn socket_so_abre_para_o_dono() {
+            tauri::async_runtime::block_on(async {
+                let dir = temp("perm");
+                let endpoint = endpoint("app", &dir).unwrap();
+                let listener = listen(&endpoint).unwrap();
+                let mode = |path: &Path| metadata(path).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode(&dir), 0o700);
+                assert_eq!(mode(Path::new(&endpoint)), 0o600);
+                drop(listener);
+                remove_dir_all(dir).unwrap();
+            });
+        }
+
+        #[test]
+        fn troca_socket_abandonado_mas_nao_toma_um_em_uso() {
+            tauri::async_runtime::block_on(async {
+                let dir = temp("stale");
+                std::fs::create_dir_all(&dir).unwrap();
+                let endpoint = endpoint("app", &dir).unwrap();
+                drop(std::os::unix::net::UnixListener::bind(&endpoint).unwrap());
+                assert!(Path::new(&endpoint).exists());
+                let listener = listen(&endpoint).unwrap();
+                assert_eq!(
+                    listen(&endpoint).unwrap_err().kind(),
+                    io::ErrorKind::AddrInUse
+                );
+                assert!(connect(&endpoint).await.is_ok());
+                drop(listener);
+                remove_dir_all(dir).unwrap();
+            });
+        }
+
+        #[test]
+        fn caminho_longo_demais_da_erro() {
+            let base = Path::new("/Users/nome/Library/Application Support");
+            assert!(endpoint("app", &base.join(crate::mcp::APP_ID)).is_ok());
+            assert!(endpoint("app", &base.join("x".repeat(80))).is_err());
+        }
     }
 
     #[test]

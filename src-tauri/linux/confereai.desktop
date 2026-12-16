@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Office;
+Comment=To-do diária com bot do Telegram
+Exec={{exec}}
+StartupWMClass={{exec}}
+Icon={{icon}}
+Name=ConfereAí
+Terminal=false
+Type=Application

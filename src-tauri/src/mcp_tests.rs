@@ -381,6 +381,13 @@ fn argumentos_errados_nao_chegam_ao_app() {
 
 #[test]
 fn identificador_bate_com_a_configuracao_do_app() {
-    let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-    assert_eq!(config["identifier"], APP_ID);
+    let config = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+    let windows = config(include_str!("../tauri.conf.json"));
+    let macos = config(include_str!("../tauri.macos.conf.json"));
+    let linux = config(include_str!("../tauri.linux.conf.json"));
+    assert_eq!(windows["identifier"], "com.confereai.app");
+    assert_eq!(macos["identifier"], "io.github.pedroatilagc.confereai");
+    assert_eq!(linux["identifier"], macos["identifier"]);
+    let current = if cfg!(windows) { &windows } else { &macos };
+    assert_eq!(current["identifier"], APP_ID);
 }

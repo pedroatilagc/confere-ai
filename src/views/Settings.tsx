@@ -14,6 +14,7 @@ import {
   loadConfig,
   mcpExecutable,
   mcpReload,
+  exportPickFolder,
   ritualReschedule,
   ritualSendNow,
   saveConfig,
@@ -21,20 +22,27 @@ import {
   setOpenrouterKey,
   testLlm,
   unlinkChat,
+  usageSummary,
   type AgentConfig,
   type AiProvider,
   type EditableConfig,
   type ModelInfo,
   type SttProvider,
+  type UsagePeriod,
+  type UsageSummary,
 } from "../lib/config";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { claudeCodeCommand, claudeDesktopConfig } from "../lib/mcp";
+import { exportNow, exportPending, type ExportNowResult } from "../lib/dailyExport";
+import { formatCost, formatDuration, formatTokens } from "../lib/usage";
+import { OS } from "../lib/platform";
+import { useTasks } from "../state/TaskContext";
 import { ExternalIcon } from "../components/Icons";
 
 const SAVE_DELAY = 500;
 
-type SectionId = "bot" | "ai" | "voice" | "ritual" | "mcp" | "app";
-type SectionSwitch = "agentEnabled" | "aiEnabled" | "voiceEnabled" | "ritualEnabled" | "mcpEnabled";
+type SectionId = "bot" | "ai" | "voice" | "ritual" | "mcp" | "export" | "app";
+type SectionSwitch = "agentEnabled" | "aiEnabled" | "voiceEnabled" | "ritualEnabled" | "mcpEnabled" | "exportEnabled";
 
 interface Section {
   title: string;
@@ -45,7 +53,7 @@ interface Section {
 const SECTIONS: Record<SectionId, Section> = {
   bot: {
     title: "Bot",
-    description: "Recebe suas mensagens enquanto o app estiver aberto, mesmo na bandeja.",
+    description: `Recebe suas mensagens enquanto o app estiver aberto, mesmo ${OS.tray}.`,
     toggle: { key: "agentEnabled", label: "Ligar o bot do Telegram" },
   },
   ai: {
@@ -68,19 +76,26 @@ const SECTIONS: Record<SectionId, Section> = {
     description: "Permite que o Claude e outros assistentes deste computador organizem suas tarefas (MCP).",
     toggle: { key: "mcpEnabled", label: "Permitir conexões MCP" },
   },
-  app: { title: "Aplicativo", description: "Como o ConfereAí se comporta no Windows." },
+  export: {
+    title: "Exportação",
+    description: "Guarda um arquivo Markdown por dia numa pasta sua, além dos 7 dias do app. Nada sai do computador.",
+    toggle: { key: "exportEnabled", label: "Exportar meus dias em Markdown" },
+  },
+  app: { title: "Aplicativo", description: `Como o ConfereAí se comporta no ${OS.system}.` },
 };
 
 const GROUPS: { title: string; sections: SectionId[] }[] = [
   { title: "Telegram", sections: ["bot", "ai", "voice", "ritual"] },
-  { title: "Computador", sections: ["mcp", "app"] },
+  { title: "Computador", sections: ["mcp", "export", "app"] },
 ];
 
 export function Settings({ onClose }: { onClose(): void }) {
   const [config, setConfig] = useState<AgentConfig | null>(null);
   const [hasKey, setHasKey] = useState(false);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
+  const [usageVersion, setUsageVersion] = useState(0);
   const [section, setSection] = useState<SectionId>("bot");
+  const { tasks, today } = useTasks();
   const root = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<Partial<EditableConfig> | null>(null);
@@ -135,6 +150,31 @@ export function Settings({ onClose }: { onClose(): void }) {
 
   const { title, description, toggle } = SECTIONS[section];
 
+  const refreshExport = () =>
+    loadConfig()
+      .then((c) => setConfig((prev) => prev && { ...prev, exportError: c.exportError, exportLastDate: c.exportLastDate }))
+      .catch(console.error);
+
+  const catchUp = async () => {
+    await flush();
+    await exportPending(tasks, today).catch(() => undefined);
+    await refreshExport();
+  };
+
+  const pickFolder = async () => {
+    const dir = await exportPickFolder().catch(() => null);
+    if (!dir) return;
+    update({ exportDir: dir, exportError: null });
+    await catchUp();
+  };
+
+  const runExportNow = async () => {
+    await flush();
+    const result = await exportNow(tasks, today);
+    await refreshExport();
+    return result;
+  };
+
   const unlink = () => {
     unlinkChat()
       .then(() => setConfig((c) => c && { ...c, chatId: null }))
@@ -151,7 +191,7 @@ export function Settings({ onClose }: { onClose(): void }) {
     >
       <header className="header">
         <div>
-          <p className="eyebrow">Ctrl + ,</p>
+          <p className="eyebrow">{OS.mod} + ,</p>
           <h1 className="title">Configurações</h1>
         </div>
         <div className="settings-actions">
@@ -196,7 +236,10 @@ export function Settings({ onClose }: { onClose(): void }) {
                 <Switch
                   label={toggle.label}
                   checked={config[toggle.key]}
-                  onChange={(v) => update({ [toggle.key]: v })}
+                  onChange={(v) => {
+                    update({ [toggle.key]: v });
+                    if (toggle.key === "exportEnabled" && v) catchUp();
+                  }}
                 />
               )}
             </div>
@@ -232,7 +275,7 @@ export function Settings({ onClose }: { onClose(): void }) {
                   <SecretField
                     label="Chave da API"
                     savedLabel="Configurada ✓"
-                    savedHint="Guardada no Gerenciador de Credenciais do Windows."
+                    savedHint={`Guardada ${OS.vault}.`}
                     emptyHint="Crie uma chave na OpenRouter (ícone ao lado do nome) e cole aqui."
                     placeholder="sk-or-…"
                     link={{ url: OPENROUTER_KEYS_URL, label: "Abrir as chaves da API da OpenRouter no navegador" }}
@@ -248,7 +291,8 @@ export function Settings({ onClose }: { onClose(): void }) {
                   onModels={setModels}
                   onChange={(aiModel) => update({ aiModel })}
                 />
-                <TestConnection beforeTest={flush} />
+                <TestConnection beforeTest={flush} onDone={() => setUsageVersion((v) => v + 1)} />
+                <UsagePanel version={usageVersion} />
               </>
             )}
 
@@ -283,7 +327,7 @@ export function Settings({ onClose }: { onClose(): void }) {
                 <SecretField
                   label="Chave da API"
                   savedLabel="Configurada ✓"
-                  savedHint="Guardada no Gerenciador de Credenciais do Windows, separada da chave da IA."
+                  savedHint={`Guardada ${OS.vault}, separada da chave da IA.`}
                   emptyHint={config.sttProvider === "custom" ? "Opcional para servidores locais." : STT_KEY_HINT[config.sttProvider]}
                   placeholder="gsk_… ou sk-…"
                   link={STT_KEYS_LINK[config.sttProvider]}
@@ -323,7 +367,7 @@ export function Settings({ onClose }: { onClose(): void }) {
 
             {section === "ritual" && (
               <>
-                <Row label="Horário" htmlFor="ritual-time" hint="Só é enviado com o app aberto ou na bandeja.">
+                <Row label="Horário" htmlFor="ritual-time" hint={`Só é enviado com o app aberto ou ${OS.tray}.`}>
                   <input
                     id="ritual-time"
                     className="input"
@@ -368,17 +412,37 @@ export function Settings({ onClose }: { onClose(): void }) {
               </>
             )}
 
+            {section === "export" && (
+              <>
+                {config.exportError && (
+                  <p className="settings-alert" role="alert">
+                    Exportação pausada. {config.exportError}
+                  </p>
+                )}
+                <Row label="Pasta de destino" hint={config.exportDir ?? "Nenhuma pasta escolhida."}>
+                  <button type="button" className="row-btn" onClick={pickFolder}>
+                    {config.exportDir ? "Trocar" : "Escolher"}
+                  </button>
+                </Row>
+                <ExportNow disabled={!config.exportDir} run={runExportNow} />
+                <p className="settings-note">
+                  Na virada do dia, o app exporta o dia que terminou. Ao abrir, exporta os dias da última semana que
+                  ficaram faltando. Exportar de novo substitui o arquivo do dia. O app só pode gravar nessa pasta.
+                </p>
+              </>
+            )}
+
             {section === "app" && (
               <>
                 <SwitchField
-                  label="Ao fechar, manter na bandeja"
-                  hint="Fechar a janela esconde o app ao lado do relógio, e o bot e o ritual continuam funcionando. Para encerrar, clique com o botão direito no ícone e escolha Sair."
+                  label={`Ao fechar, manter ${OS.tray}`}
+                  hint={OS.trayHint}
                   checked={config.keepInTray}
                   onChange={(keepInTray) => update({ keepInTray })}
                 />
                 <p className="settings-note">
                   As configurações ficam em <code>config.json</code>, separado das tarefas. O token do bot e as chaves
-                  da IA e da transcrição ficam no Gerenciador de Credenciais do Windows, nunca em arquivo.
+                  da IA e da transcrição ficam {OS.vault}, nunca em arquivo.
                 </p>
               </>
             )}
@@ -504,6 +568,97 @@ function CopyBlock({ label, hint, text }: { label: string; hint: string; text: s
   );
 }
 
+const EXPORT_MESSAGES: Record<ExportNowResult, string> = {
+  exported: "Pronto. O arquivo de hoje está na pasta.",
+  empty: "Hoje ainda não tem tarefas, então não há o que exportar.",
+  "no-folder": "Escolha uma pasta primeiro.",
+  failed: "Não deu certo. Veja o aviso acima.",
+};
+
+function ExportNow({ disabled, run }: { disabled: boolean; run(): Promise<ExportNowResult> }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+
+  const click = async () => {
+    setBusy(true);
+    setResult("");
+    setResult(EXPORT_MESSAGES[await run().catch((): ExportNowResult => "failed")]);
+    setBusy(false);
+  };
+
+  return (
+    <Row
+      label="Exportar agora"
+      hint="Grava o arquivo de hoje e retoma a exportação se ela estiver pausada."
+      layout="compact"
+      below={result && <p role="status">{result}</p>}
+    >
+      <button type="button" className="row-btn" onClick={click} disabled={busy || disabled}>
+        {busy ? "Exportando…" : "Exportar"}
+      </button>
+    </Row>
+  );
+}
+
+function UsagePanel({ version }: { version: number }) {
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    usageSummary()
+      .then(setUsage)
+      .catch(() => setFailed(true));
+  }, [version]);
+
+  if (failed) return <p className="settings-alert" role="alert">Não consegui ler o registro de consumo.</p>;
+  if (!usage) return null;
+  return (
+    <section className="usage-panel" aria-labelledby="usage-title">
+      <h3 id="usage-title">Consumo</h3>
+      <p>Quanto o bot consumiu dos modelos. Os números ficam só neste computador.</p>
+      <UsageTable title="Hoje" period={usage.today} />
+      <UsageTable title="Últimos 7 dias" period={usage.week} />
+      <p className="settings-note">
+        Conta mensagens ao bot, resumo semanal com IA e testes de conexão. O custo é o informado pelo provedor, em
+        dólares; “—” quer dizer que ele não foi informado. Com Ollama, o custo é zero.
+      </p>
+    </section>
+  );
+}
+
+function UsageTable({ title, period }: { title: string; period: UsagePeriod }) {
+  return (
+    <div className="usage">
+      <h4>{title}</h4>
+      {period.models.length > 0 ? (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Modelo</th>
+              <th scope="col">Entrada</th>
+              <th scope="col">Saída</th>
+              <th scope="col">Custo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {period.models.map((m) => (
+              <tr key={`${m.provider} ${m.model}`}>
+                <th scope="row">{m.model}</th>
+                <td>{formatTokens(m.tokensIn)}</td>
+                <td>{formatTokens(m.tokensOut)}</td>
+                <td>{formatCost(m.cost)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p>Nenhum consumo de IA.</p>
+      )}
+      <p>Áudio transcrito: {formatDuration(period.audioSeconds)}</p>
+    </div>
+  );
+}
+
 function SendRitualNow({ beforeSend }: { beforeSend(): Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
@@ -616,7 +771,7 @@ function ModelField({ provider, value, models, onModels, onChange }: ModelFieldP
   );
 }
 
-function TestConnection({ beforeTest }: { beforeTest(): Promise<void> }) {
+function TestConnection({ beforeTest, onDone }: { beforeTest(): Promise<void>; onDone(): void }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
 
@@ -626,6 +781,7 @@ function TestConnection({ beforeTest }: { beforeTest(): Promise<void> }) {
     try {
       await beforeTest();
       const r = await testLlm(TEST_MESSAGE);
+      onDone();
       const calls = r.toolCalls.map((c) => `${c.name} ${c.arguments}`);
       setResult(calls.length ? calls.join("\n") : `sem tools: ${r.text || "(resposta vazia)"}`);
     } catch (e) {
@@ -654,7 +810,7 @@ function BotTokenField() {
     <SecretField
       label="Token do bot"
       savedLabel="Configurado ✓"
-      savedHint="Guardado no Gerenciador de Credenciais do Windows."
+      savedHint={`Guardado ${OS.vault}.`}
       emptyHint="Crie o seu bot no @BotFather e cole o token aqui."
       placeholder="123456:ABC…"
       has={hasBotToken}
@@ -682,7 +838,12 @@ function SecretField({ label, savedLabel, savedHint, emptyHint, placeholder, lin
   const [error, setError] = useState("");
 
   useEffect(() => {
-    has().then(setSaved).catch(() => setSaved(false));
+    has()
+      .then(setSaved)
+      .catch((e) => {
+        setSaved(false);
+        setError(String(e));
+      });
   }, [has]);
 
   const save = () => {

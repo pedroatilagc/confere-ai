@@ -34,6 +34,7 @@ pub struct Outcome {
     pub rejected: Vec<Value>,
     pub tokens_in: u64,
     pub tokens_out: u64,
+    pub cost: Option<f64>,
     pub exhausted: bool,
     pub error: Option<LlmError>,
 }
@@ -68,6 +69,7 @@ pub async fn run(
     messages.extend(history.iter().cloned());
     messages.push(ChatMessage::user(message));
     let mut out = Outcome::default();
+    let mut replies = 0;
 
     while out.rounds < MAX_ROUNDS {
         out.rounds += 1;
@@ -78,10 +80,14 @@ pub async fn run(
                 return out;
             }
         };
-        if let Some(u) = resp.usage {
-            out.tokens_in += u.prompt_tokens;
-            out.tokens_out += u.completion_tokens;
-        }
+        let usage = resp.usage.unwrap_or_default();
+        out.tokens_in += usage.prompt_tokens;
+        out.tokens_out += usage.completion_tokens;
+        out.cost = match replies {
+            0 => usage.cost,
+            _ => out.cost.zip(usage.cost).map(|(a, b)| a + b),
+        };
+        replies += 1;
         let calls = resp.message.tool_calls.clone().unwrap_or_default();
         if calls.is_empty() {
             out.text = resp.message.content.unwrap_or_default();
@@ -225,6 +231,7 @@ pub struct LogEntry {
     pub rounds: u32,
     pub tokens_in: u64,
     pub tokens_out: u64,
+    pub cost: Option<f64>,
     pub tools: Vec<String>,
     pub applied: usize,
     pub rejected: usize,
@@ -240,6 +247,7 @@ impl LogEntry {
             rounds: out.rounds,
             tokens_in: out.tokens_in,
             tokens_out: out.tokens_out,
+            cost: out.cost,
             tools: out.tools.clone(),
             applied: out.applied.len(),
             rejected: out.rejected.len(),
@@ -281,6 +289,15 @@ pub fn log_event<R: Runtime, T: Serialize>(app: &AppHandle<R>, ts: i64, entry: &
     {
         eprintln!("[agent] log: {}", e.kind());
     }
+}
+
+pub fn read_log<R: Runtime>(app: &AppHandle<R>) -> String {
+    let _reading = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    app.path()
+        .app_data_dir()
+        .ok()
+        .and_then(|dir| fs::read_to_string(dir.join(LOG_FILE)).ok())
+        .unwrap_or_default()
 }
 
 pub async fn reply<R: Runtime>(app: &AppHandle<R>, chat: &str, text: &str) -> String {
@@ -449,6 +466,7 @@ mod tests {
             usage: Some(Usage {
                 prompt_tokens: 100,
                 completion_tokens: 10,
+                cost: Some(0.25),
             }),
         }
     }
@@ -820,6 +838,30 @@ mod tests {
         block_on(run(&model, &exec, &[], "só a primeira", day()));
         let roles: Vec<String> = model.last_seen().iter().map(|m| m.role.clone()).collect();
         assert_eq!(roles, ["system", "user"]);
+    }
+
+    #[test]
+    fn custo_soma_as_rodadas_e_some_se_faltar_em_uma() {
+        let list = || tool_reply(vec![call("a", "list_tasks", r#"{"day":"today"}"#)]);
+        let mut priced = text_reply("fim");
+        priced.usage = Some(Usage {
+            prompt_tokens: 5,
+            completion_tokens: 1,
+            cost: Some(0.5),
+        });
+        let cost = |replies| {
+            let out = block_on(run(
+                &MockModel::new(replies),
+                &MockExec::new(vec![]),
+                &[],
+                "oi",
+                day(),
+            ));
+            LogEntry::from_outcome(&out, 0, 10).cost
+        };
+        assert_eq!(cost(vec![Ok(list()), Ok(list()), Ok(priced)]), Some(1.0));
+        assert_eq!(cost(vec![Ok(list()), Ok(text_reply("fim"))]), None);
+        assert_eq!(cost(vec![Err(LlmError::Timeout)]), None);
     }
 
     #[test]

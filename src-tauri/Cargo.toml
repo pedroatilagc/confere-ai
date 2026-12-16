@@ -1,7 +1,7 @@
 [package]
 name = "confereai"
 version = "1.6.0"
-description = "ConfereAí: to-do diária para Windows com bot do Telegram"
+description = "ConfereAí: to-do diária com bot do Telegram"
 authors = ["pedroatilagc"]
 license = "MIT"
 edition = "2024"
@@ -27,7 +27,6 @@ tauri-plugin-autostart = "2.7.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "default-tls", "multipart"] }
 tokio = { version = "1.54.1", features = ["time", "sync", "rt", "macros", "io-util"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
-keyring = { version = "3", features = ["windows-native"] }
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-single-instance = "2.5.5"
@@ -35,10 +34,19 @@ rmcp = { version = "3.13", default-features = false, features = ["server", "macr
 dirs = "7"
 interprocess = { version = "2.4.11", features = ["tokio"] }
 tauri-plugin-opener = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
 
 [target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
 widestring = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

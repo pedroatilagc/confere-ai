@@ -1,5 +1,6 @@
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { invoke } from "@tauri-apps/api/core";
+import { PLATFORM } from "./platform";
 
 export type AiProvider = "openrouter" | "ollama";
 export type SttProvider = "groq" | "openai" | "custom";
@@ -22,6 +23,10 @@ export interface AgentConfig {
   keepInTray: boolean;
   mcpEnabled: boolean;
   mcpReadOnly: boolean;
+  exportEnabled: boolean;
+  exportDir: string | null;
+  exportLastDate: string | null;
+  exportError: string | null;
 }
 
 export const DEFAULT_CONFIG: AgentConfig = {
@@ -39,9 +44,13 @@ export const DEFAULT_CONFIG: AgentConfig = {
   sttModel: "whisper-large-v3-turbo",
   sttBaseUrl: "",
   voiceMaxSeconds: 60,
-  keepInTray: true,
+  keepInTray: PLATFORM !== "linux",
   mcpEnabled: false,
   mcpReadOnly: false,
+  exportEnabled: false,
+  exportDir: null,
+  exportLastDate: null,
+  exportError: null,
 };
 
 export const STT_DEFAULT_MODEL: Record<SttProvider, string> = {
@@ -109,8 +118,30 @@ export interface LlmTestResult {
 export const listToolModels = () => invoke<ModelInfo[]>("llm_models");
 export const testLlm = (message: string) => invoke<LlmTestResult>("llm_test", { message });
 
+export interface ModelUsage {
+  provider: string;
+  model: string;
+  tokensIn: number;
+  tokensOut: number;
+  cost: number | null;
+}
+
+export interface UsagePeriod {
+  models: ModelUsage[];
+  audioSeconds: number;
+}
+
+export interface UsageSummary {
+  today: UsagePeriod;
+  week: UsagePeriod;
+}
+
+export const usageSummary = () => invoke<UsageSummary>("usage_summary");
+
 export const ritualReschedule = () => invoke<void>("ritual_reschedule");
 export const ritualSendNow = () => invoke<void>("ritual_send_now");
 
 export const mcpReload = () => invoke<void>("mcp_reload");
 export const mcpExecutable = () => invoke<string>("mcp_executable");
+
+export const exportPickFolder = () => invoke<string | null>("export_pick_folder");

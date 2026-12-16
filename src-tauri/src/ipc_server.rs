@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::io;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -114,9 +115,14 @@ pub fn mcp_reload(state: tauri::State<'_, McpState>) {
 
 #[tauri::command]
 pub fn mcp_executable() -> Result<String, String> {
-    std::env::current_exe()
+    let appimage = std::env::var_os("APPIMAGE").filter(|_| cfg!(target_os = "linux"));
+    executable(appimage.map(PathBuf::from), std::env::current_exe())
         .map(|path| path.to_string_lossy().into_owned())
         .map_err(|e| e.kind().to_string())
+}
+
+fn executable(appimage: Option<PathBuf>, current: io::Result<PathBuf>) -> io::Result<PathBuf> {
+    appimage.map_or(current, Ok)
 }
 
 pub fn spawn<R: Runtime>(app: AppHandle<R>) {
@@ -130,7 +136,12 @@ pub fn spawn<R: Runtime>(app: AppHandle<R>) {
         });
     }
     tauri::async_runtime::spawn(async move {
-        let endpoint = match ipc::endpoint(&app.config().identifier) {
+        let endpoint = app
+            .path()
+            .app_data_dir()
+            .map_err(io::Error::other)
+            .and_then(|dir| ipc::endpoint(&app.config().identifier, &dir));
+        let endpoint = match endpoint {
             Ok(endpoint) => endpoint,
             Err(e) => return eprintln!("[mcp] endpoint: {}", e.kind()),
         };

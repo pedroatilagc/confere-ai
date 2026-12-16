@@ -14,7 +14,10 @@ use serde_json::{Value, json};
 use crate::ipc::{self, Day, ErrorKind, IpcError, Op, Request};
 use crate::ipc_server::date_key;
 
-const APP_ID: &str = "com.confereai.app";
+#[cfg(windows)]
+pub const APP_ID: &str = "com.confereai.app";
+#[cfg(not(windows))]
+pub const APP_ID: &str = "io.github.pedroatilagc.confereai";
 const MAX_SUBTASKS: usize = 12;
 const MAX_SUBTASK_TEXT: usize = 140;
 const MAX_CARRY_OVER: usize = 50;
@@ -44,10 +47,12 @@ pub struct PipeIpc {
 impl PipeIpc {
     fn new() -> std::io::Result<Self> {
         let app_id = app_id();
-        let data_dir = dirs::data_dir().ok_or(std::io::ErrorKind::NotFound)?;
+        let data_dir = dirs::data_dir()
+            .ok_or(std::io::ErrorKind::NotFound)?
+            .join(&app_id);
         Ok(Self {
-            endpoint: ipc::endpoint(&app_id)?,
-            data_dir: data_dir.join(&app_id),
+            endpoint: ipc::endpoint(&app_id, &data_dir)?,
+            data_dir,
         })
     }
 }

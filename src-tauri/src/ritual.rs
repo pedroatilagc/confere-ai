@@ -10,7 +10,7 @@ use tokio::sync::Notify;
 
 use crate::agent_loop::log_event;
 use crate::conversation::Conversations;
-use crate::llm::{ChatMessage, ChatModel, HttpModel};
+use crate::llm::{ChatMessage, ChatModel, HttpModel, Usage};
 use crate::{agent, commands, llm, secrets, telegram};
 
 pub const DEFAULT_TIME: &str = "21:00";
@@ -385,6 +385,7 @@ pub struct Weekly {
     pub text: String,
     pub source: &'static str,
     pub error_kind: Option<&'static str>,
+    pub usage: Option<Usage>,
 }
 
 pub async fn weekly_message<M: ChatModel>(
@@ -396,6 +397,7 @@ pub async fn weekly_message<M: ChatModel>(
         text: weekly_summary(tasks, today),
         source: "deterministic",
         error_kind,
+        usage: None,
     };
     let Some(model) = model else {
         return fallback(None);
@@ -412,9 +414,13 @@ pub async fn weekly_message<M: ChatModel>(
                     text: format!("Resumo da semana\n{text}"),
                     source: "ai",
                     error_kind: None,
+                    usage: resp.usage,
                 }
             }
-            _ => fallback(Some("empty")),
+            _ => Weekly {
+                usage: resp.usage,
+                ..fallback(Some("empty"))
+            },
         },
         Err(e) => fallback(Some(e.kind())),
     }
@@ -454,6 +460,11 @@ pub struct WeeklyLog {
     pub kind: &'static str,
     pub source: &'static str,
     pub error_kind: Option<&'static str>,
+    pub provider: Option<&'static str>,
+    pub model: Option<String>,
+    pub tokens_in: u64,
+    pub tokens_out: u64,
+    pub cost: Option<f64>,
 }
 
 fn now_ms() -> i64 {
@@ -506,8 +517,12 @@ async fn send_weekly<R: Runtime>(
     }
     let tasks = commands::all_tasks(app);
     let use_ai = flag(app, "weeklySummaryAi", false) && telegram::ai_enabled(app);
+    let mut used = (None, None);
     let weekly = match llm::model_config(app) {
-        Ok(config) if use_ai => weekly_message(Some(&HttpModel::new(config)), &tasks, today).await,
+        Ok(config) if use_ai => {
+            used = (Some(config.provider.name()), Some(config.model.clone()));
+            weekly_message(Some(&HttpModel::new(config)), &tasks, today).await
+        }
         Ok(_) => weekly_message::<HttpModel>(None, &tasks, today).await,
         Err(e) if use_ai => Weekly {
             error_kind: Some(e.kind()),
@@ -516,6 +531,8 @@ async fn send_weekly<R: Runtime>(
         Err(_) => weekly_message::<HttpModel>(None, &tasks, today).await,
     };
     telegram::send(http, token, chat, &weekly.text).await;
+    let usage = weekly.usage.unwrap_or_default();
+    let (provider, model) = used;
     let ts = now_ms();
     log_event(
         app,
@@ -525,6 +542,11 @@ async fn send_weekly<R: Runtime>(
             kind: "weekly",
             source: weekly.source,
             error_kind: weekly.error_kind,
+            provider,
+            model,
+            tokens_in: usage.prompt_tokens,
+            tokens_out: usage.completion_tokens,
+            cost: usage.cost,
         },
     );
 }
@@ -987,6 +1009,12 @@ mod tests {
         assert!(!weekly_due(day(13), &off, true));
     }
 
+    const FAKE_USAGE: Usage = Usage {
+        prompt_tokens: 80,
+        completion_tokens: 8,
+        cost: Some(0.5),
+    };
+
     struct FakeModel(Result<&'static str, crate::llm::LlmError>);
 
     impl ChatModel for FakeModel {
@@ -999,7 +1027,7 @@ mod tests {
             assert_eq!(tools, &json!([]));
             self.0.clone().map(|text| crate::llm::ChatResponse {
                 message: ChatMessage::assistant(text),
-                usage: None,
+                usage: Some(FAKE_USAGE),
             })
         }
     }
@@ -1018,12 +1046,14 @@ mod tests {
                 text: "Resumo da semana\nSemana boa.".into(),
                 source: "ai",
                 error_kind: None,
+                usage: Some(FAKE_USAGE),
             }
         );
-        let fallback = |error_kind| Weekly {
+        let fallback = |error_kind, usage| Weekly {
             text: weekly_summary(&tasks, day(13)),
             source: "deterministic",
             error_kind,
+            usage,
         };
         assert_eq!(
             block(weekly_message(
@@ -1031,15 +1061,15 @@ mod tests {
                 &tasks,
                 day(13)
             )),
-            fallback(Some("timeout"))
+            fallback(Some("timeout"), None)
         );
         assert_eq!(
             block(weekly_message(Some(&FakeModel(Ok("   "))), &tasks, day(13))),
-            fallback(Some("empty"))
+            fallback(Some("empty"), Some(FAKE_USAGE))
         );
         assert_eq!(
             block(weekly_message::<FakeModel>(None, &tasks, day(13))),
-            fallback(None)
+            fallback(None, None)
         );
     }
 
@@ -1084,6 +1114,11 @@ mod tests {
                 kind: "weekly",
                 source: "deterministic",
                 error_kind: Some("timeout"),
+                provider: Some("openrouter"),
+                model: Some("m".into()),
+                tokens_in: 1,
+                tokens_out: 1,
+                cost: None,
             })
             .unwrap(),
         ];
@@ -1093,7 +1128,20 @@ mod tests {
             .collect();
         assert_eq!(keys[0], ["kind", "reason", "status", "ts"]);
         assert_eq!(keys[1], ["action", "kind", "moved", "ts"]);
-        assert_eq!(keys[2], ["error_kind", "kind", "source", "ts"]);
+        assert_eq!(
+            keys[2],
+            [
+                "cost",
+                "error_kind",
+                "kind",
+                "model",
+                "provider",
+                "source",
+                "tokens_in",
+                "tokens_out",
+                "ts"
+            ]
+        );
     }
 
     #[test]
